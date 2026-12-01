@@ -738,6 +738,32 @@ class DomainLabel(Base):
         }
 
 
+class IpExport(Base):
+    """A named list of a category's answer IPs that a firewall alias fetches by name."""
+    __tablename__ = "ip_exports"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(64), unique=True, nullable=False)
+    category = Column(String(50), nullable=False)
+    exclude = Column(ARRAY(Text), nullable=False, default=list)
+    prefix24 = Column(Boolean, nullable=False, default=False)
+    days = Column(Integer, nullable=False, default=30)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'category': self.category,
+            'exclude': list(self.exclude or []),
+            'prefix24': self.prefix24,
+            'days': self.days,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
 class InsightSource(Base):
     """A runtime-fetched classification feed: the AdGuard app list, the curated
     DNSMon list, or a themed blocklist. `kind` selects the parser and the target
