@@ -1,5 +1,7 @@
 from httpx import AsyncClient
 
+from backend.models import AppDefinition
+
 
 async def test_create_manual_definition(async_admin_client: AsyncClient):
     r = await async_admin_client.post("/api/app-definitions", json={
@@ -101,3 +103,33 @@ async def test_threat_pseudo_app_cannot_be_disabled_via_put(async_admin_client, 
     r = await async_admin_client.put(f"/api/app-definitions/{ad.id}",
                                      json={'enabled': False})
     assert r.status_code == 404
+
+
+async def test_create_reuses_existing_category_spelling(async_admin_client: AsyncClient, db_session):
+    db_session.add(AppDefinition(slug="feed-app", name="Feed App", category="Streaming", source="v2fly"))
+    await db_session.commit()
+
+    r = await async_admin_client.post("/api/app-definitions", json={
+        "name": "Tube", "category": "streaming", "domains": ["tube.example"]})
+
+    assert r.json()["category"] == "Streaming"
+
+
+async def test_update_reuses_another_definitions_spelling(async_admin_client: AsyncClient, db_session):
+    db_session.add(AppDefinition(slug="feed-app", name="Feed App", category="Streaming", source="v2fly"))
+    await db_session.commit()
+    created = (await async_admin_client.post("/api/app-definitions", json={
+        "name": "Tube", "category": "Video", "domains": ["tube.example"]})).json()
+
+    r = await async_admin_client.put(f"/api/app-definitions/{created['id']}", json={"category": "STREAMING"})
+
+    assert r.json()["category"] == "Streaming"
+
+
+async def test_update_can_change_the_case_of_its_own_category(async_admin_client: AsyncClient):
+    created = (await async_admin_client.post("/api/app-definitions", json={
+        "name": "Tube", "category": "Video", "domains": ["tube.example"]})).json()
+
+    r = await async_admin_client.put(f"/api/app-definitions/{created['id']}", json={"category": "VIDEO"})
+
+    assert r.json()["category"] == "VIDEO"

@@ -221,3 +221,38 @@ async def test_threat_pseudo_app_is_not_suggested(async_admin_client, db_session
     r = await async_admin_client.get("/api/classify/suggestions")
     assert r.status_code == 200
     assert 'Malware' not in r.json()['app_names']
+
+
+async def _feed_category(db_session, category: str) -> None:
+    db_session.add(AppDefinition(slug="feed-app", name="Feed App", category=category, source="v2fly"))
+    await db_session.commit()
+
+
+async def test_classify_reuses_existing_category_spelling(async_admin_client: AsyncClient, db_session):
+    await _feed_category(db_session, "Adult")
+
+    r = await async_admin_client.post("/api/classify", json={
+        "domain": "x.example.com", "app_name": "X", "category": " adult ", "scope": "exact"})
+
+    assert r.json()["category"] == "Adult"
+    ad = await db_session.scalar(select(AppDefinition).where(AppDefinition.name == "X"))
+    assert ad.category == "Adult"
+
+
+async def test_classify_category_only_reuses_existing_spelling(async_admin_client: AsyncClient, db_session):
+    await _feed_category(db_session, "Adult")
+
+    await async_admin_client.post("/api/classify", json={
+        "domain": "y.example.com", "category": "ADULT", "scope": "exact"})
+
+    ad = await db_session.scalar(select(AppDefinition).where(AppDefinition.is_category_only == True))  # noqa: E712
+    assert (ad.name, ad.category) == ("Adult", "Adult")
+
+
+async def test_classify_keeps_a_new_category_as_typed(async_admin_client: AsyncClient, db_session):
+    await _feed_category(db_session, "Adult")
+
+    r = await async_admin_client.post("/api/classify", json={
+        "domain": "z.example.com", "category": "Home Lab", "scope": "exact"})
+
+    assert r.json()["category"] == "Home Lab"

@@ -1,7 +1,7 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, func, delete, insert
+from sqlalchemy import select, func, delete, insert, literal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,20 @@ async def _slugify_unique(db: AsyncSession, name: str) -> str:
         n += 1
         slug = f"{base}-{n}"
     return slug
+
+
+async def existing_category_spelling(db: AsyncSession, category: str | None,
+                                     exclude_id: int | None = None) -> str | None:
+    """Return the spelling a category already has, ignoring case, so a hand-typed "adult"
+    joins "Adult" instead of starting a second category. A new category is kept as typed."""
+    category = (category or '').strip() or None
+    if category is None:
+        return None
+    stmt = select(func.mode().within_group(AppDefinition.category)).where(
+        func.lower(AppDefinition.category) == func.lower(literal(category)))
+    if exclude_id is not None:
+        stmt = stmt.where(AppDefinition.id != exclude_id)
+    return await db.scalar(stmt) or category
 
 
 async def _reclassify_async():
@@ -96,7 +110,8 @@ async def create_definition(payload: AppDefinitionCreate,
                             db: AsyncSession = Depends(get_db),
                             _: User = Depends(require_admin)):
     slug = await _slugify_unique(db, payload.name)
-    ad = AppDefinition(slug=slug, name=payload.name, category=payload.category,
+    ad = AppDefinition(slug=slug, name=payload.name,
+                       category=await existing_category_spelling(db, payload.category),
                        source='manual', enabled=payload.enabled)
     db.add(ad)
     await db.flush()
@@ -133,7 +148,7 @@ async def update_definition(def_id: int, payload: AppDefinitionUpdate,
     if 'name' in data and data['name'] is not None:
         ad.name = data['name']
     if 'category' in data:
-        ad.category = data['category']
+        ad.category = await existing_category_spelling(db, data['category'], exclude_id=ad.id)
     if 'enabled' in data and data['enabled'] is not None:
         ad.enabled = data['enabled']
     if 'domains' in data and data['domains'] is not None:

@@ -9,7 +9,7 @@ from ..auth import get_current_user, require_admin
 from ..constants import HIDDEN_APP_SOURCES
 from ..utils import normalize_domain, registrable_domain
 from ..classification_service import _slugify
-from .app_definitions import _slugify_unique, _reclassify_async
+from .app_definitions import _slugify_unique, _reclassify_async, existing_category_spelling
 from ._background import run_in_background
 
 router = APIRouter(prefix="/api/classify", tags=["classify"])
@@ -26,7 +26,7 @@ async def classify(payload: ClassifyRequest, db: AsyncSession = Depends(get_db),
     if not target or '.' not in target:
         raise HTTPException(status_code=400, detail="Could not resolve a classifiable domain")
     app_name = (payload.app_name or '').strip() or None
-    category = (payload.category or '').strip() or None
+    category = await existing_category_spelling(db, payload.category)
 
     if app_name:
         ad = (await db.execute(select(AppDefinition).where(
