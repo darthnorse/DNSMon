@@ -190,6 +190,11 @@ export const alertRuleApi = {
   delete: async (id: number): Promise<void> => {
     await api.delete(`/alert-rules/${id}`);
   },
+
+  categories: async (): Promise<string[]> => {
+    const response = await api.get<string[]>('/alert-rules/categories');
+    return response.data;
+  },
 };
 
 export const settingsApi = {

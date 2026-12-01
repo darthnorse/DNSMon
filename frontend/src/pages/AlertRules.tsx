@@ -17,6 +17,15 @@ const countryConditionProblem = (status: GeoipStatus): string | null => {
   return null;
 };
 
+const splitCategories = (value?: string | null): string[] =>
+  (value ?? '').split(',').map((c) => c.trim()).filter(Boolean);
+
+const toggleCategory = (value: string | undefined, category: string): string => {
+  const selected = splitCategories(value);
+  const kept = selected.filter((c) => c.toLowerCase() !== category.toLowerCase());
+  return (kept.length === selected.length ? [...selected, category] : kept).join(',');
+};
+
 const matchStatusLabel = (status: MatchStatus): string =>
   MATCH_STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
 
@@ -56,6 +65,7 @@ export default function AlertRules() {
     match_status: 'any',
     match_threat: false,
     match_countries: '',
+    match_categories: '',
     enabled: true,
   });
 
@@ -96,6 +106,18 @@ export default function AlertRules() {
     }
   };
 
+  // null until loaded, so a failed fetch never marks every saved category as gone.
+  const [knownCategories, setKnownCategories] = useState<string[] | null>(null);
+
+  const loadCategories = async () => {
+    try {
+      setKnownCategories(await alertRuleApi.categories());
+    } catch (err) {
+      setError('Failed to load the category list');
+      console.error(err);
+    }
+  };
+
   const loadRules = async () => {
     try {
       setLoading(true);
@@ -104,6 +126,7 @@ export default function AlertRules() {
       await loadThreatFeedState();
       setError(null);
       await loadGeoipState();
+      await loadCategories();
     } catch (err) {
       setError('Failed to load alert rules');
       console.error(err);
@@ -156,11 +179,12 @@ export default function AlertRules() {
       errors.push('Cooldown must be between 0 and 10080 minutes (7 days)');
     }
 
-    const hasPattern = Boolean(formData.domain_pattern || formData.client_ip_pattern || formData.client_hostname_pattern);
+    const hasPattern = Boolean(formData.domain_pattern || formData.match_categories
+      || formData.client_ip_pattern || formData.client_hostname_pattern);
     const hasCountries = Boolean(formData.match_countries);
     const unscoped = !formData.match_threat && !hasPattern && !hasCountries;
     if (unscoped && formData.match_status === 'any') {
-      errors.push('Specify at least one pattern (domain, IP, hostname, or country), or set Match Status to Blocked or Allowed');
+      errors.push('Specify at least one pattern (category, domain, IP, hostname, or country), or set Match Status to Blocked or Allowed');
     } else if (unscoped && cooldown === 0) {
       // A status-only rule matches on nearly every poll, so with no cooldown it alerts about once a minute.
       errors.push('A rule without patterns matches nearly every poll, so it needs a cooldown above 0');
@@ -199,6 +223,7 @@ export default function AlertRules() {
       match_status: rule.match_status,
       match_threat: rule.match_threat ?? false,
       match_countries: rule.match_countries || '',
+      match_categories: rule.match_categories || '',
       enabled: rule.enabled,
     });
     setShowForm(true);
@@ -231,9 +256,16 @@ export default function AlertRules() {
       match_status: 'any',
       match_threat: false,
       match_countries: '',
+      match_categories: '',
       enabled: true,
     });
   };
+
+  const selectedCategories = splitCategories(formData.match_categories);
+  const knownLower = new Set((knownCategories ?? []).map((c) => c.toLowerCase()));
+  const staleCategories = knownCategories === null
+    ? []
+    : selectedCategories.filter((c) => !knownLower.has(c.toLowerCase()));
 
   if (loading && !showForm) {
     return (
@@ -295,6 +327,48 @@ export default function AlertRules() {
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm px-3 py-2 border"
               />
+            </div>
+
+            <div>
+              <span className="block text-sm font-medium text-gray-700 dark:text-gray-300">Categories</span>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {(knownCategories ?? []).map((category) => {
+                  const selected = selectedCategories.some((c) => c.toLowerCase() === category.toLowerCase());
+                  return (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setFormData({ ...formData, match_categories: toggleCategory(formData.match_categories, category) })}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium border ${selected
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:border-blue-500'}`}
+                    >
+                      {category}
+                    </button>
+                  );
+                })}
+                {staleCategories.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    aria-pressed
+                    title="Click to remove"
+                    onClick={() => setFormData({ ...formData, match_categories: toggleCategory(formData.match_categories, category) })}
+                    className="px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-100 dark:bg-amber-900/30 border-amber-400 text-amber-800 dark:text-amber-300"
+                  >
+                    {category} ×
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Fires when the domain is in one of these categories <strong>or</strong> matches a keyword. Exclude keywords still apply.
+              </p>
+              {staleCategories.length > 0 && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                  {staleCategories.join(', ')}: No longer provided by any source.
+                </p>
+              )}
             </div>
 
             <div>
@@ -522,6 +596,7 @@ export default function AlertRules() {
                             {matchStatusLabel(rule.match_status)}
                           </Badge>
                         )}
+                        {rule.match_categories && <Badge color="purple">Categories: {rule.match_categories}</Badge>}
                         {rule.match_countries && <Badge color="amber">Countries: {rule.match_countries}</Badge>}
                         {rule.match_countries && geoipWarning && <Badge color="amber">GeoIP not available</Badge>}
                         {rule.match_threat && <Badge color="red">Malicious only</Badge>}

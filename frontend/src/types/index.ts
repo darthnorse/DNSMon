@@ -54,6 +54,7 @@ export interface AlertRule {
   match_status: MatchStatus;
   match_threat: boolean;
   match_countries: string | null;
+  match_categories: string | null;
   enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -71,6 +72,7 @@ export interface AlertRuleCreate {
   match_status: MatchStatus;
   match_threat?: boolean;
   match_countries?: string;
+  match_categories?: string;
   enabled?: boolean;
 }
 
