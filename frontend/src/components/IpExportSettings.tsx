@@ -26,6 +26,9 @@ const LABEL_POLL_MS = 1000;
 const LABEL_POLL_LIMIT = 15;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const labelChanged = (a: DomainLabelInfo, b: DomainLabelInfo): boolean =>
+  a.category !== b.category || a.app_name !== b.app_name || a.matched_source !== b.matched_source;
 const DEFAULT_DAYS = 30;
 
 const parseExclude = (text: string): string[] => {
@@ -212,8 +215,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
       for (let attempt = 0; attempt < LABEL_POLL_LIMIT; attempt++) {
         await sleep(LABEL_POLL_MS);
         const label = await classifyApi.label(domain);
-        if (!before || label.category !== before.category || label.app_name !== before.app_name
-          || label.matched_source !== before.matched_source) break;
+        if (!before || labelChanged(label, before)) break;
       }
     } catch (err: unknown) {
       onError(getErrorMessage(err, 'Could not check the new label'));
@@ -240,6 +242,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const buttonBase = 'px-3 py-1 text-sm text-white rounded-md font-medium';
   const buttonClass = `${buttonBase} bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400`;
   const savedExport = editing && editing !== 'new' ? editing : null;
+  const firewallUrl = savedExport ? exportUrl(savedExport.name) : null;
+  const urlCopied = firewallUrl !== null && copiedText === firewallUrl;
   const renaming = savedExport !== null && form !== null && toPayload(form).name !== savedExport.name;
   const unsaved = form !== null && (savedExport === null || differsFromSaved(form, savedExport));
 
@@ -392,10 +396,10 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
             <div className="rounded-md bg-gray-50 dark:bg-gray-900/40 px-4 py-3 text-sm space-y-2">
               <p className="font-medium text-gray-900 dark:text-white">Firewall URL</p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 break-all text-gray-800 dark:text-gray-200">{exportUrl(savedExport.name)}</code>
-                <button type="button" onClick={() => handleCopy(exportUrl(savedExport.name))} aria-live="polite"
-                  className={`${copiedText === exportUrl(savedExport.name) ? `${buttonBase} bg-green-600` : buttonClass} motion-safe:transition-colors`}>
-                  {copiedText === exportUrl(savedExport.name) ? '✓ Copied' : 'Copy'}
+                <code className="flex-1 break-all text-gray-800 dark:text-gray-200">{firewallUrl}</code>
+                <button type="button" onClick={() => firewallUrl && handleCopy(firewallUrl)} aria-live="polite"
+                  className={`${urlCopied ? `${buttonBase} bg-green-600` : buttonClass} motion-safe:transition-colors`}>
+                  {urlCopied ? '✓ Copied' : 'Copy'}
                 </button>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">

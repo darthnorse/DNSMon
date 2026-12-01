@@ -187,7 +187,7 @@ export default function ClassifyDomainModal({ domain, initialCategory, onClose, 
               className="px-3 py-2 text-sm rounded text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving}
+            <button onClick={handleSave} disabled={saving || !info}
               className="px-3 py-2 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white disabled:bg-gray-400">
               {saving ? 'Saving…' : 'Save'}
             </button>
