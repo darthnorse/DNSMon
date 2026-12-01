@@ -57,6 +57,11 @@ import type {
   GeoipUpdate,
   GeoipUpdateResult,
   CountryStat,
+  IpExport,
+  IpExportCreate,
+  IpExportUpdate,
+  IpExportPreviewRequest,
+  IpExportPreviewResult,
 } from '../types';
 
 const API_BASE_URL = '/api';
@@ -149,6 +154,18 @@ export const geoipApi = {
       return false;
     }
   },
+};
+
+export const ipExportApi = {
+  getAll: async (): Promise<IpExport[]> => (await api.get<IpExport[]>('/ip-exports')).data,
+  create: async (data: IpExportCreate): Promise<IpExport> =>
+    (await api.post<IpExport>('/ip-exports', data)).data,
+  update: async (id: number, data: IpExportUpdate): Promise<IpExport> =>
+    (await api.put<IpExport>(`/ip-exports/${id}`, data)).data,
+  remove: async (id: number): Promise<void> => { await api.delete(`/ip-exports/${id}`); },
+  preview: async (data: IpExportPreviewRequest): Promise<IpExportPreviewResult> =>
+    (await api.post<IpExportPreviewResult>('/ip-exports/preview', data)).data,
+  categories: async (): Promise<string[]> => (await api.get<string[]>('/ip-exports/categories')).data,
 };
 
 export const alertRuleApi = {

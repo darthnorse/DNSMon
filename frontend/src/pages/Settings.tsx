@@ -8,11 +8,12 @@ import NotificationsSettings from '../components/NotificationsSettings';
 import AppDefinitionsSettings from '../components/AppDefinitionsSettings';
 import InsightSourcesSettings from '../components/InsightSourcesSettings';
 import GeoipSettings from '../components/GeoipSettings';
+import IpExportSettings from '../components/IpExportSettings';
 import Users from './Users';
 import ApiKeys from './ApiKeys';
 import type { PiholeServer, PiholeServerCreate, ServerType, OIDCProvider, OIDCProviderCreate, SyncPreview, SyncPreviewSource, SyncHistoryEntry } from '../types';
 
-type TabType = 'servers' | 'notifications' | 'polling' | 'sync' | 'oidc' | 'advanced' | 'users' | 'api-keys' | 'app-definitions' | 'insight-sources' | 'geoip';
+type TabType = 'servers' | 'notifications' | 'polling' | 'sync' | 'oidc' | 'advanced' | 'users' | 'api-keys' | 'app-definitions' | 'insight-sources' | 'geoip' | 'ip-export';
 
 const SERVER_TYPE_LABELS: Record<ServerType, string> = {
   pihole: 'Pi-hole',
@@ -653,6 +654,7 @@ export default function Settings() {
     { id: 'notifications', label: 'Notifications' },
     { id: 'app-definitions', label: 'App Definitions' },
     { id: 'insight-sources', label: 'Insight Sources' },
+    { id: 'ip-export', label: 'Firewall Export' },
     { id: 'polling', label: 'Polling & Retention' },
     { id: 'sync', label: 'Sync' },
     ...(user?.is_admin ? [
@@ -1075,6 +1077,15 @@ export default function Settings() {
 
       {activeTab === 'insight-sources' && (
         <InsightSourcesSettings
+          onError={setError}
+          onSuccess={setSuccessMessage}
+        />
+      )}
+
+      {activeTab === 'ip-export' && (
+        <IpExportSettings
+          servers={servers}
+          isAdmin={!!user?.is_admin}
           onError={setError}
           onSuccess={setSuccessMessage}
         />

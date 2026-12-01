@@ -666,3 +666,32 @@ export interface InsightSource {
   created_at: string;
   updated_at: string;
 }
+
+export interface IpExport {
+  id: number;
+  name: string;
+  category: string;
+  exclude: string[];
+  prefix24: boolean;
+  days: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface IpExportPreviewRequest {
+  category: string;
+  exclude: string[];
+  prefix24: boolean;
+  days: number;
+}
+
+export interface IpExportCreate extends IpExportPreviewRequest {
+  name: string;
+}
+
+export type IpExportUpdate = Partial<IpExportCreate>;
+
+export interface IpExportPreviewResult {
+  entries: string[];
+  count: number;
+}
