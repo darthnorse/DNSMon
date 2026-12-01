@@ -6,6 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from backend.schemas import (
+    AppDefinitionCreate,
+    AppDefinitionUpdate,
+    ClassifyRequest,
     AlertRuleCreate,
     AlertRuleResponse,
     AlertRuleUpdate,
@@ -264,3 +267,22 @@ def test_update_empty_match_categories_clears():
     u = AlertRuleUpdate.model_validate({"match_categories": ""})
     assert "match_categories" in u.model_fields_set
     assert u.match_categories is None
+
+
+@pytest.mark.parametrize("make", [
+    lambda c: ClassifyRequest(domain="example.com", category=c),
+    lambda c: AppDefinitionCreate(name="App", category=c, domains=["example.com"]),
+    lambda c: AppDefinitionUpdate(category=c),
+])
+def test_category_names_reject_commas(make):
+    with pytest.raises(ValidationError, match="must not contain a comma"):
+        make("News, Media")
+
+
+@pytest.mark.parametrize("make", [
+    lambda c: ClassifyRequest(domain="example.com", category=c),
+    lambda c: AppDefinitionCreate(name="App", category=c, domains=["example.com"]),
+    lambda c: AppDefinitionUpdate(category=c),
+])
+def test_category_names_without_commas_accepted(make):
+    assert make("Cloud / Hosting").category == "Cloud / Hosting"

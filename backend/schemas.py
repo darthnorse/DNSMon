@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, ClassVar, Dict, Literal, Optional, List, Tuple, Union, get_args, get_origin
 
-from pydantic import BaseModel, Field as PydanticField, ValidationInfo, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field as PydanticField, ValidationInfo, field_validator, model_validator
 
 from .classification import _DOMAIN_RE
 from .countries import COUNTRY_CODE_PATTERN, COUNTRY_NAMES
@@ -58,6 +58,16 @@ def _validate_match_countries(value: Optional[str]) -> Optional[str]:
 
 MAX_RULE_CATEGORIES = 20
 MAX_CATEGORY_NAME_LENGTH = 50  # AppDefinition.category is String(50)
+
+
+def _reject_comma(name: str) -> str:
+    # Alert rules store their categories comma-separated, so such a name could never be matched.
+    if ',' in name:
+        raise ValueError("Category name must not contain a comma")
+    return name
+
+
+CategoryName = Annotated[str, PydanticField(max_length=MAX_CATEGORY_NAME_LENGTH), AfterValidator(_reject_comma)]
 
 
 def _validate_match_categories(value: Optional[str]) -> Optional[str]:
@@ -817,7 +827,7 @@ class ClassifySuggestions(BaseModel):
 class ClassifyRequest(BaseModel):
     domain: str = PydanticField(min_length=1, max_length=255)
     app_name: Optional[str] = PydanticField(default=None, max_length=150)
-    category: Optional[str] = PydanticField(default=None, max_length=50)
+    category: Optional[CategoryName] = None
     scope: str = PydanticField(default='registrable')
 
     @field_validator('scope')
@@ -836,7 +846,7 @@ class ClassifyRequest(BaseModel):
 
 class AppDefinitionCreate(BaseModel):
     name: str = PydanticField(max_length=150)
-    category: Optional[str] = PydanticField(default=None, max_length=50)
+    category: Optional[CategoryName] = None
     domains: List[str] = PydanticField(min_length=1)
     enabled: bool = True
 
@@ -848,7 +858,7 @@ class AppDefinitionCreate(BaseModel):
 
 class AppDefinitionUpdate(BaseModel):
     name: Optional[str] = PydanticField(default=None, max_length=150)
-    category: Optional[str] = PydanticField(default=None, max_length=50)
+    category: Optional[CategoryName] = None
     domains: Optional[List[str]] = PydanticField(default=None, min_length=1)
     enabled: Optional[bool] = None
 
