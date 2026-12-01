@@ -37,6 +37,7 @@ from .routes import (
     geoip_router,
     classify_router,
     pdns_router,
+    ip_exports_router,
 )
 
 logger = logging.getLogger(__name__)
@@ -143,6 +144,7 @@ app.include_router(insight_sources_router)
 app.include_router(geoip_router)
 app.include_router(classify_router)
 app.include_router(pdns_router)
+app.include_router(ip_exports_router)
 
 
 @app.get("/api/health")

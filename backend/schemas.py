@@ -888,3 +888,71 @@ class InsightSourceUpdate(RejectsExplicitNulls):
 
 
 _bind_not_null_fields(InsightSourceUpdate, InsightSourceResponse)
+
+
+IP_EXPORT_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
+IP_EXPORT_MAX_KEYWORDS = 100
+IP_EXPORT_MAX_KEYWORD_LENGTH = 100
+
+
+def _normalise_ip_export_name(v: str) -> str:
+    v = v.strip().lower()
+    if not IP_EXPORT_NAME_RE.match(v):
+        raise ValueError("Name must use lowercase letters, digits and hyphens, and start with a letter or digit")
+    return v
+
+
+def _normalise_exclude(v: List[str]) -> List[str]:
+    keywords = list(dict.fromkeys(k.strip().lower() for k in v if k.strip()))
+    if len(keywords) > IP_EXPORT_MAX_KEYWORDS:
+        raise ValueError(f"At most {IP_EXPORT_MAX_KEYWORDS} exclude keywords")
+    if any(len(k) > IP_EXPORT_MAX_KEYWORD_LENGTH for k in keywords):
+        raise ValueError(f"Exclude keywords must be at most {IP_EXPORT_MAX_KEYWORD_LENGTH} characters")
+    return keywords
+
+
+class IpExportPreview(BaseModel):
+    category: str = PydanticField(min_length=1, max_length=50)
+    exclude: List[str] = PydanticField(default_factory=list)
+    prefix24: bool = False
+    days: int = PydanticField(default=30, ge=1, le=90)
+
+    @field_validator('exclude')
+    @classmethod
+    def check_exclude(cls, v):
+        return _normalise_exclude(v)
+
+
+class IpExportCreate(IpExportPreview):
+    name: str = PydanticField(min_length=1, max_length=64)
+
+    @field_validator('name')
+    @classmethod
+    def check_name(cls, v):
+        return _normalise_ip_export_name(v)
+
+
+class IpExportUpdate(BaseModel):
+    name: Optional[str] = PydanticField(default=None, min_length=1, max_length=64)
+    category: Optional[str] = PydanticField(default=None, min_length=1, max_length=50)
+    exclude: Optional[List[str]] = None
+    prefix24: Optional[bool] = None
+    days: Optional[int] = PydanticField(default=None, ge=1, le=90)
+
+    @field_validator('name', 'category', 'exclude', 'prefix24', 'days', mode='before')
+    @classmethod
+    def reject_null(cls, v, info):
+        # Only an explicit null reaches a field validator; omitting a field is how a partial update keeps it.
+        if v is None:
+            raise ValueError(f"{info.field_name} cannot be null; omit it to keep the current value")
+        return v
+
+    @field_validator('name')
+    @classmethod
+    def check_name(cls, v):
+        return _normalise_ip_export_name(v)
+
+    @field_validator('exclude')
+    @classmethod
+    def check_exclude(cls, v):
+        return _normalise_exclude(v)

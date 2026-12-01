@@ -20,6 +20,7 @@ from .insight_sources import router as insight_sources_router
 from .geoip import router as geoip_router
 from .classify import router as classify_router
 from .pdns import router as pdns_router
+from .ip_exports import router as ip_exports_router
 
 __all__ = [
     'auth_router',
@@ -40,4 +41,5 @@ __all__ = [
     'geoip_router',
     'classify_router',
     'pdns_router',
+    'ip_exports_router',
 ]
