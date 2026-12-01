@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 import Dashboard from './pages/Dashboard';
 import Search from './pages/Search';
 import Lists from './pages/Lists';
@@ -28,19 +29,30 @@ const DURATION_OPTIONS = [
   { label: 'Indefinitely', value: undefined },
 ];
 
+type Menu = 'nav' | 'blocking' | 'user';
+
 function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDarkMode: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
   const [blockingStatuses, setBlockingStatuses] = useState<BlockingStatus[]>([]);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<Menu | null>(null);
   const [selectedDuration, setSelectedDuration] = useState<number | undefined>(1);
   const [blockingLoading, setBlockingLoading] = useState(false);
   const [countdown, setCountdown] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const navPanelRef = useRef<HTMLDivElement>(null);
+  const navButtonRef = useRef<HTMLButtonElement>(null);
+  const blockingButtonRef = useRef<HTMLButtonElement>(null);
+  const userButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRefs: Record<Menu, { container: RefObject<HTMLElement | null>; panel: RefObject<HTMLElement | null>; trigger: RefObject<HTMLButtonElement | null> }> = {
+    nav: { container: navRef, panel: navPanelRef, trigger: navButtonRef },
+    blocking: { container: dropdownRef, panel: dropdownRef, trigger: blockingButtonRef },
+    user: { container: userMenuRef, panel: userMenuRef, trigger: userButtonRef },
+  };
 
   const navItems = [
     { path: '/', label: 'Dashboard' },
@@ -54,6 +66,30 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
       { path: '/settings', label: 'Settings' },
     ] : []),
   ];
+  const currentLabel = navItems.find(item => item.path === location.pathname)?.label;
+
+  useEffect(() => {
+    setOpenMenu(null);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const { container, panel, trigger } = menuRefs[openMenu];
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
+      setOpenMenu(null);
+    };
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!container.current?.contains(event.target as Node)) setOpenMenu(null);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [openMenu]);
 
   useEffect(() => {
     loadBlockingStatus();
@@ -85,19 +121,6 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
     return () => clearInterval(interval);
   }, [blockingStatuses]);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setDropdownOpen(false);
-      }
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
-        setUserMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
   const handleLogout = async () => {
     await logout();
     navigate('/login');
@@ -117,7 +140,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
       setBlockingLoading(true);
       await blockingApi.setAllBlocking({ enabled: false, duration_minutes: selectedDuration });
       await loadBlockingStatus();
-      setDropdownOpen(false);
+      setOpenMenu(null);
     } catch (err) {
       console.error('Failed to disable blocking:', err);
     } finally {
@@ -130,7 +153,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
       setBlockingLoading(true);
       await blockingApi.setAllBlocking({ enabled: true });
       await loadBlockingStatus();
-      setDropdownOpen(false);
+      setOpenMenu(null);
     } catch (err) {
       console.error('Failed to enable blocking:', err);
     } finally {
@@ -150,35 +173,65 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
   };
   const statusColors = getStatusColor();
 
+  const toggleMenu = (menu: Menu) => setOpenMenu(current => (current === menu ? null : menu));
+  const navMenuOpen = openMenu === 'nav';
+  const dropdownOpen = openMenu === 'blocking';
+  const userMenuOpen = openMenu === 'user';
+  const isCurrent = (path: string) => location.pathname === path;
+  const linkClass = (path: string) =>
+    isCurrent(path)
+      ? 'bg-gray-900 dark:bg-gray-700 text-white'
+      : 'text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white';
+
   return (
-    <nav className="bg-gray-800 dark:bg-gray-900">
+    <nav ref={navRef} className="relative bg-gray-800 dark:bg-gray-900">
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center min-w-0 flex-1">
-            <div className="flex-shrink-0">
-              <h1 className="text-white text-lg sm:text-xl font-bold">DNSMon</h1>
+            <button
+              ref={navButtonRef}
+              onClick={() => toggleMenu('nav')}
+              className="lg:hidden flex-shrink-0 -ml-2 mr-1 p-2 rounded-md text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label={navMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={navMenuOpen}
+              aria-controls="mobile-nav-menu"
+            >
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                {navMenuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                )}
+              </svg>
+            </button>
+            <div className="flex items-baseline min-w-0 mr-2 lg:mr-0">
+              <h1 className="flex-shrink-0 text-white text-lg sm:text-xl font-bold">DNSMon</h1>
+              {currentLabel && (
+                <span className="lg:hidden ml-2 text-gray-400 text-sm font-medium truncate">
+                  · {currentLabel}
+                </span>
+              )}
             </div>
-            <div className="ml-4 sm:ml-10 flex items-baseline space-x-2 sm:space-x-4 overflow-x-auto">
+            <div className="hidden lg:flex ml-10 items-baseline space-x-4 overflow-x-auto">
               {navItems.map((item) => (
                 <Link
                   key={item.path}
                   to={item.path}
-                  className={`${
-                    location.pathname === item.path
-                      ? 'bg-gray-900 dark:bg-gray-700 text-white'
-                      : 'text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white'
-                  } px-2 sm:px-3 py-2 rounded-md text-xs sm:text-sm font-medium whitespace-nowrap`}
+                  aria-current={isCurrent(item.path) ? 'page' : undefined}
+                  className={`${linkClass(item.path)} px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap`}
                 >
                   {item.label}
                 </Link>
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-shrink-0 items-center gap-1 sm:gap-2">
             {hasServers && (
-              <div className="relative" ref={dropdownRef}>
+              <div className="lg:relative" ref={dropdownRef}>
                 <button
-                  onClick={() => setDropdownOpen(!dropdownOpen)}
+                  ref={blockingButtonRef}
+                  onClick={() => toggleMenu('blocking')}
+                  aria-expanded={dropdownOpen}
                   disabled={blockingLoading}
                   className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${statusColors.button} disabled:opacity-50`}
                 >
@@ -195,7 +248,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
                 </button>
 
                 {dropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50">
+                  <div className="absolute inset-x-2 top-full lg:inset-x-auto lg:top-auto lg:right-0 lg:mt-2 lg:w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50">
                     <div className="p-3 border-b border-gray-200 dark:border-gray-700">
                       <h3 className="font-medium text-gray-900 dark:text-white text-sm">DNS Blocking</h3>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
@@ -302,14 +355,17 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
             {user && (
               <div className="relative" ref={userMenuRef}>
                 <button
-                  onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  ref={userButtonRef}
+                  onClick={() => toggleMenu('user')}
+                  aria-expanded={userMenuOpen}
                   className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-md text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white text-xs sm:text-sm font-medium"
                 >
                   <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
+                  <span className="sr-only sm:hidden">User menu</span>
                   <span className="hidden sm:inline">{user.display_name || user.username}</span>
-                  <svg className="w-3 h-3 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="hidden sm:block w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
@@ -349,6 +405,21 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
           </div>
         </div>
       </div>
+      {navMenuOpen && (
+        <div id="mobile-nav-menu" ref={navPanelRef} className="lg:hidden border-t border-gray-700 px-2 py-2 space-y-1">
+          {navItems.map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
+              onClick={() => setOpenMenu(null)}
+              aria-current={isCurrent(item.path) ? 'page' : undefined}
+              className={`${linkClass(item.path)} block px-3 py-3 rounded-md text-base font-medium`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </nav>
   );
 }
