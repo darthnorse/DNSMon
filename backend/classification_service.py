@@ -6,7 +6,7 @@ import sys
 from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Iterable, Optional
 
 import httpx
 from sqlalchemy import select, delete, insert, update, func
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .classification import (
     parse_adguard_rule, parse_blocklist_line, parse_v2fly_entries,
-    DomainMatcher, ThreatMatcher,
+    DomainMatcher, ThreatMatcher, domain_suffixes,
 )
 from .constants import (
     CLASSIFICATION_FEED_URL,
@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 _DNSMON_BUNDLED_PATH = Path(__file__).parent / 'data' / 'dnsmon.json'
 
 _V2FLY_MAP_PATH = Path(__file__).parent / 'data' / 'v2fly_map.json'
+
+# Sent as expanding bind params; asyncpg caps one statement at 32767.
+_CATEGORY_LOOKUP_CHUNK = 5000
 
 
 def _load_v2fly_map() -> dict:
@@ -578,8 +581,9 @@ class ClassificationService:
         logger.info(f"Loaded {n} blocklist category definitions")
         return n
 
-    async def build_matcher(self, db: AsyncSession) -> DomainMatcher:
-        rows = await db.execute(
+    @staticmethod
+    def _matcher_rows_stmt():
+        return (
             select(AppDomain.domain, AppDefinition.id, AppDefinition.name,
                    AppDefinition.category, AppDefinition.source,
                    AppDefinition.is_category_only)
@@ -587,11 +591,41 @@ class ClassificationService:
             .where(AppDefinition.enabled == True, AppDomain.is_wildcard == False,
                    AppDefinition.source.notin_(THREAT_SOURCES))
         )
-        matcher = DomainMatcher()
+
+    @staticmethod
+    def _add_matcher_rows(matcher: DomainMatcher, rows) -> None:
         for domain, app_id, name, category, source, is_category_only in rows:
             app_name = None if is_category_only else name
             matcher.add(domain, app_id=app_id, app_name=app_name, category=category, source=source)
+
+    async def build_matcher(self, db: AsyncSession) -> DomainMatcher:
+        matcher = DomainMatcher()
+        self._add_matcher_rows(matcher, await db.execute(self._matcher_rows_stmt()))
         return matcher
+
+    async def resolve_categories(self, db: AsyncSession, domains: Iterable[str]) -> Dict[str, str]:
+        """domain -> category for the given domains, read live from the definitions.
+
+        The alert path cannot wait for domain_labels, which reclassify refreshes only
+        every classification_refresh_hours. Only the candidate suffixes are loaded
+        into a throwaway matcher, so ranking matches reclassify without keeping the
+        full matcher resident.
+        """
+        domains = list(dict.fromkeys(domains))
+        suffixes = sorted({s for d in domains for _, s in domain_suffixes(d)})
+        if not suffixes:
+            return {}
+        matcher = DomainMatcher()
+        for i in range(0, len(suffixes), _CATEGORY_LOOKUP_CHUNK):
+            chunk = suffixes[i:i + _CATEGORY_LOOKUP_CHUNK]
+            rows = await db.execute(self._matcher_rows_stmt().where(AppDomain.domain.in_(chunk)))
+            self._add_matcher_rows(matcher, rows)
+        found = {}
+        for d in domains:
+            hit = matcher.match(d)
+            if hit and hit.category:
+                found[d] = hit.category
+        return found
 
     async def build_threat_matcher(self, db: AsyncSession) -> ThreatMatcher:
         """The complement of build_matcher. A definition's slug is its threat
