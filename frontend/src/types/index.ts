@@ -695,3 +695,29 @@ export interface IpExportPreviewResult {
   entries: string[];
   count: number;
 }
+
+export interface IpExportOwnDomain {
+  domain: string;
+  lookups: number;
+  excluded: boolean;
+  via_cname: boolean;
+}
+
+export interface IpExportOtherDomain {
+  domain: string;
+  category: string | null;
+  lookups: number;
+}
+
+export interface IpExportEntryDomains {
+  entry: string;
+  org: string | null;
+  own: IpExportOwnDomain[];
+  other: IpExportOtherDomain[];
+  other_total: number;
+}
+
+export interface IpExportPreviewDomains {
+  entries: IpExportEntryDomains[];
+  truncated: boolean;
+}

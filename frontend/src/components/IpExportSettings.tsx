@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { ipExportApi } from '../utils/api';
 import { getErrorMessage } from '../utils/errors';
 import { copyToClipboard } from '../utils/clipboard';
-import type { IpExport, IpExportCreate, IpExportPreviewResult, PiholeServer } from '../types';
+import IpExportPreviewList from './IpExportPreviewList';
+import type { IpExport, IpExportCreate, IpExportPreviewDomains, IpExportPreviewResult, PiholeServer } from '../types';
 
 interface Props {
   servers: PiholeServer[];
@@ -62,6 +63,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const [form, setForm] = useState<FormState | null>(null);
   const [preview, setPreview] = useState<IpExportPreviewResult | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewDomains, setPreviewDomains] = useState<IpExportPreviewDomains | null>(null);
+  const [checkingDomains, setCheckingDomains] = useState(false);
   const previewRequestRef = useRef(0);
 
   const enabledServers = servers.filter((s) => s.enabled);
@@ -77,7 +80,9 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
     const requestId = ++previewRequestRef.current;
     if (!form || !form.category || !canPreview || !daysInRange(form.days)) {
       setPreview(null);
+      setPreviewDomains(null);
       setPreviewLoading(false);
+      setCheckingDomains(false);
       return;
     }
     const timer = setTimeout(async () => {
@@ -85,16 +90,23 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
       try {
         setPreviewLoading(true);
         const result = await ipExportApi.preview(request);
-        if (requestId === previewRequestRef.current) {
-          setPreview(result);
-          onError(null);
-        }
+        if (requestId !== previewRequestRef.current) return;
+        setPreview(result);
+        setPreviewDomains(null);
+        setPreviewLoading(false);
+        onError(null);
+        setCheckingDomains(true);
+        const domains = await ipExportApi.previewDomains(request);
+        if (requestId === previewRequestRef.current) setPreviewDomains(domains);
       } catch (err: unknown) {
         if (requestId === previewRequestRef.current) {
           onError(getErrorMessage(err, 'Failed to load preview'));
         }
       } finally {
-        if (requestId === previewRequestRef.current) setPreviewLoading(false);
+        if (requestId === previewRequestRef.current) {
+          setPreviewLoading(false);
+          setCheckingDomains(false);
+        }
       }
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -117,6 +129,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const openExport = (target: IpExport | 'new') => {
     setEditing(target);
     setPreview(null);
+    setPreviewDomains(null);
     setForm(target === 'new'
       ? { name: '', category: categories[0] ?? '', excludeText: '', prefix24: false, days: DEFAULT_DAYS }
       : fromExport(target));
@@ -127,6 +140,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
     setEditing(null);
     setForm(null);
     setPreview(null);
+    setPreviewDomains(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -170,6 +184,14 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
     } catch (err: unknown) {
       onError(getErrorMessage(err, 'Failed to copy URL'));
     }
+  };
+
+  const excludeDomain = (domain: string) => {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const text = prev.excludeText.trim().replace(/,\s*$/, '');
+      return { ...prev, excludeText: text ? `${text}, ${domain}` : domain };
+    });
   };
 
   const updateForm = (patch: Partial<FormState>) => {
@@ -357,7 +379,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
             {canPreview ? (
               <>
                 <p className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                  Preview: {preview ? `${preview.count} ${preview.count === 1 ? 'entry' : 'entries'}` : '…'}
+                  Preview{!preview && ': …'}
                   {previewLoading && <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">updating…</span>}
                   {unsaved && preview && (
                     <span className="ml-2 text-xs font-normal text-amber-700 dark:text-amber-400">
@@ -365,9 +387,10 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
                     </span>
                   )}
                 </p>
-                <pre className="max-h-80 overflow-auto rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-xs font-mono text-gray-800 dark:text-gray-200">
-                  {preview && preview.entries.length > 0 ? preview.entries.join('\n') : 'No IPs in this window.'}
-                </pre>
+                {preview && (
+                  <IpExportPreviewList entries={preview.entries} domains={previewDomains} checking={checkingDomains}
+                    category={form.category} onExclude={excludeDomain} />
+                )}
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Private and local addresses are never exported.</p>
               </>
             ) : (

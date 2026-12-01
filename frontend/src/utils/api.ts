@@ -62,6 +62,7 @@ import type {
   IpExportUpdate,
   IpExportPreviewRequest,
   IpExportPreviewResult,
+  IpExportPreviewDomains,
 } from '../types';
 
 const API_BASE_URL = '/api';
@@ -165,6 +166,8 @@ export const ipExportApi = {
   remove: async (id: number): Promise<void> => { await api.delete(`/ip-exports/${id}`); },
   preview: async (data: IpExportPreviewRequest): Promise<IpExportPreviewResult> =>
     (await api.post<IpExportPreviewResult>('/ip-exports/preview', data)).data,
+  previewDomains: async (data: IpExportPreviewRequest): Promise<IpExportPreviewDomains> =>
+    (await api.post<IpExportPreviewDomains>('/ip-exports/preview/domains', data)).data,
   categories: async (): Promise<string[]> => (await api.get<string[]>('/ip-exports/categories')).data,
 };
 
