@@ -439,3 +439,52 @@ async def test_shared_domains_cname_target_of_own_domain_is_own(async_readonly_c
     assert entry["other"] == [] and entry["other_total"] == 0
     assert {d["domain"]: d.get("via_cname", False) for d in entry["own"]} == {
         "thumb.adult.example": False, "123.rsc.cdn.example": True}
+
+
+async def _cname_setup(db_session) -> None:
+    db_session.add_all([DomainLabel(domain=d, category="Adult")
+                        for d in ("thumb.adult.example", "www.adult.example", "www2.adult.example")])
+    rows = [
+        ("thumb.adult.example", ["84.17.50.10"], ["123.rsc.cdn.example"]),
+        ("www2.adult.example", ["84.17.50.20"], None),
+        ("www.adult.example", ["92.38.145.7"], None),
+        ("123.rsc.cdn.example", ["84.17.50.10"], None),
+        ("123.rsc.cdn.example", ["92.38.145.5"], None),
+    ]
+    db_session.add_all([Query(timestamp=NOW - timedelta(seconds=400 + i), domain=d, client_ip="192.168.1.20",
+                              server="adguard1", answer_ips=ips, answer_cnames=cnames)
+                        for i, (d, ips, cnames) in enumerate(rows)])
+    await db_session.commit()
+
+
+def _by_entry(body: dict) -> dict:
+    return {e["entry"]: e for e in body["entries"]}
+
+
+async def test_cname_target_counts_as_own_only_on_ranges_its_alias_reached(async_readonly_client: AsyncClient,
+                                                                          db_session):
+    await _cname_setup(db_session)
+
+    entries = _by_entry(await _shared(async_readonly_client, prefix24=True))
+
+    assert [d["domain"] for d in entries["84.17.50.0/24"]["other"]] == []
+    assert [d["domain"] for d in entries["92.38.145.0/24"]["other"]] == ["123.rsc.cdn.example"]
+
+
+async def test_cname_target_of_excluded_domain_is_other(async_readonly_client: AsyncClient, db_session):
+    await _cname_setup(db_session)
+
+    entries = _by_entry(await _shared(async_readonly_client, prefix24=True, exclude=["thumb"]))
+
+    assert [d["domain"] for d in entries["84.17.50.0/24"]["other"]] == ["123.rsc.cdn.example"]
+
+
+async def test_preview_accepts_a_full_length_domain_as_exclude_keyword(async_readonly_client: AsyncClient,
+                                                                       db_session):
+    await _seed(db_session)
+    long_domain = ".".join(["a" * 60] * 4)
+
+    r = await async_readonly_client.post("/api/ip-exports/preview", json={"category": "Adult",
+                                                                          "exclude": [long_domain]})
+
+    assert r.status_code == 200

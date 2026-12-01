@@ -892,7 +892,8 @@ _bind_not_null_fields(InsightSourceUpdate, InsightSourceResponse)
 
 IP_EXPORT_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 IP_EXPORT_MAX_KEYWORDS = 100
-IP_EXPORT_MAX_KEYWORD_LENGTH = 100
+# A full DNS name, so a domain excluded in one click from the preview always fits.
+IP_EXPORT_MAX_KEYWORD_LENGTH = 253
 
 IpExportName = Annotated[str, PydanticField(min_length=1, max_length=64)]
 IpExportCategory = Annotated[str, PydanticField(min_length=1, max_length=50)]

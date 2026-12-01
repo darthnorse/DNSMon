@@ -11,18 +11,29 @@ interface Props {
 
 type SortOrder = 'shared' | 'ip';
 
-const isShared = (info: IpExportEntryDomains | undefined): boolean => (info?.other_total ?? 0) > 0;
-const isExactIp = (entry: string): boolean => !entry.includes('/');
+type EntryStatus = 'shared' | 'exact' | 'own' | 'unchecked';
+
+const statusOf = (entry: string, info: IpExportEntryDomains | undefined): EntryStatus => {
+  if (!info) return 'unchecked';
+  if (info.other_total > 0) return 'shared';
+  return entry.includes('/') ? 'own' : 'exact';
+};
+
+const MARK: Record<EntryStatus, string> = { shared: '⚠', own: '✓', exact: '', unchecked: '' };
 
 export default function IpExportPreviewList({ entries, domains, checking, category, onExclude }: Props) {
   const [sortOrder, setSortOrder] = useState<SortOrder>('shared');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const byEntry = new Map((domains?.entries ?? []).map((info) => [info.entry, info]));
-  const sharedCount = entries.filter((entry) => isShared(byEntry.get(entry))).length;
+  const status = new Map(entries.map((entry) => [entry, statusOf(entry, byEntry.get(entry))]));
+  const sharedCount = entries.filter((entry) => status.get(entry) === 'shared').length;
   const ordered = sortOrder === 'shared'
-    ? [...entries.filter((e) => isShared(byEntry.get(e))), ...entries.filter((e) => !isShared(byEntry.get(e)))]
+    ? [...entries].sort((a, b) => Number(status.get(b) === 'shared') - Number(status.get(a) === 'shared'))
     : entries;
+  const noShared = domains?.truncated
+    ? ` · none shared in the first ${domains.entries.length} checked`
+    : ' · no shared ranges';
 
   const toggle = (entry: string) => {
     setExpanded((prev) => {
@@ -33,16 +44,16 @@ export default function IpExportPreviewList({ entries, domains, checking, catego
     });
   };
 
-  const badge = (entry: string, info: IpExportEntryDomains | undefined) => {
-    if (!info) return null;
-    if (isShared(info)) {
+  const badge = (entryStatus: EntryStatus, info: IpExportEntryDomains | undefined) => {
+    if (!info || entryStatus === 'unchecked') return null;
+    if (entryStatus === 'shared') {
       return (
         <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 whitespace-nowrap">
           shared · {info.other_total} other {info.other_total === 1 ? 'domain' : 'domains'}
         </span>
       );
     }
-    if (isExactIp(entry)) {
+    if (entryStatus === 'exact') {
       return <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">exact IP</span>;
     }
     return (
@@ -59,7 +70,7 @@ export default function IpExportPreviewList({ entries, domains, checking, catego
           {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
           {domains && (sharedCount > 0
             ? <span className="text-amber-700 dark:text-amber-400"> · {sharedCount} shared with other sites</span>
-            : <span className="text-green-700 dark:text-green-400"> · no shared ranges</span>)}
+            : <span className="text-green-700 dark:text-green-400">{noShared}</span>)}
           {checking && <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">checking shared ranges…</span>}
         </p>
         <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
@@ -79,17 +90,17 @@ export default function IpExportPreviewList({ entries, domains, checking, catego
         {ordered.map((entry) => {
           const info = byEntry.get(entry);
           const open = expanded.has(entry);
-          const shared = isShared(info);
+          const entryStatus = status.get(entry) ?? 'unchecked';
           return (
             <div key={entry}>
               <button type="button" onClick={() => toggle(entry)} disabled={!info} aria-expanded={open}
                 className="w-full grid grid-cols-[1.25rem_minmax(0,1fr)_auto_0.75rem] sm:grid-cols-[1.25rem_minmax(0,11rem)_minmax(0,1fr)_auto_0.75rem] items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40 disabled:cursor-default disabled:hover:bg-transparent">
-                <span aria-hidden="true" className={shared ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}>
-                  {info ? (shared ? '⚠' : isExactIp(entry) ? '' : '✓') : ''}
+                <span aria-hidden="true" className={entryStatus === 'shared' ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}>
+                  {MARK[entryStatus]}
                 </span>
                 <span className="font-mono text-xs text-gray-900 dark:text-gray-100 break-all">{entry}</span>
                 <span className="hidden sm:block text-xs text-gray-500 dark:text-gray-400 truncate">{info?.org ?? ''}</span>
-                {badge(entry, info) ?? <span />}
+                {badge(entryStatus, info) ?? <span />}
                 <span aria-hidden="true" className="text-[10px] text-gray-400">{info ? (open ? '▼' : '▶') : ''}</span>
               </button>
               {open && info && (

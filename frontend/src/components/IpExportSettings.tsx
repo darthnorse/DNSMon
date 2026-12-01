@@ -76,41 +76,48 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
     loadAll();
   }, []);
 
+  const previewRequest = form && form.category && canPreview && daysInRange(form.days)
+    ? (({ name: _name, ...request }) => request)(toPayload(form))
+    : null;
+  // Keyed on the request rather than the form, so typing the export name doesn't re-run the lookups.
+  const previewKey = previewRequest ? JSON.stringify(previewRequest) : null;
+
   useEffect(() => {
     const requestId = ++previewRequestRef.current;
-    if (!form || !form.category || !canPreview || !daysInRange(form.days)) {
+    setPreviewDomains(null);
+    if (!previewRequest) {
       setPreview(null);
       setPreviewDomains(null);
       setPreviewLoading(false);
       setCheckingDomains(false);
       return;
     }
+    const request = previewRequest;
     const timer = setTimeout(async () => {
-      const { name: _name, ...request } = toPayload(form);
       try {
         setPreviewLoading(true);
         const result = await ipExportApi.preview(request);
         if (requestId !== previewRequestRef.current) return;
         setPreview(result);
-        setPreviewDomains(null);
-        setPreviewLoading(false);
         onError(null);
+      } catch (err: unknown) {
+        if (requestId === previewRequestRef.current) onError(getErrorMessage(err, 'Failed to load preview'));
+        return;
+      } finally {
+        if (requestId === previewRequestRef.current) setPreviewLoading(false);
+      }
+      try {
         setCheckingDomains(true);
         const domains = await ipExportApi.previewDomains(request);
         if (requestId === previewRequestRef.current) setPreviewDomains(domains);
       } catch (err: unknown) {
-        if (requestId === previewRequestRef.current) {
-          onError(getErrorMessage(err, 'Failed to load preview'));
-        }
+        if (requestId === previewRequestRef.current) onError(getErrorMessage(err, 'Could not check shared ranges'));
       } finally {
-        if (requestId === previewRequestRef.current) {
-          setPreviewLoading(false);
-          setCheckingDomains(false);
-        }
+        if (requestId === previewRequestRef.current) setCheckingDomains(false);
       }
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [form, canPreview]);
+  }, [previewKey]);
 
   const loadAll = async () => {
     try {
@@ -189,8 +196,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const excludeDomain = (domain: string) => {
     setForm((prev) => {
       if (!prev) return prev;
-      const text = prev.excludeText.trim().replace(/,\s*$/, '');
-      return { ...prev, excludeText: text ? `${text}, ${domain}` : domain };
+      const keywords = parseExclude(prev.excludeText);
+      return { ...prev, excludeText: Array.from(new Set([...keywords, domain.toLowerCase()])).join(', ') };
     });
   };
 
