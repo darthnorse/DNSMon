@@ -43,14 +43,12 @@ const fromExport = (exp: IpExport): FormState => ({
   days: exp.days,
 });
 
-const differsFromSaved = (form: FormState, saved: IpExport): boolean => {
-  const current = toPayload(form);
-  return current.name !== saved.name
-    || current.category !== saved.category
-    || current.prefix24 !== saved.prefix24
-    || current.days !== saved.days
-    || current.exclude.join(',') !== saved.exclude.join(',');
-};
+const differsFromSaved = (form: FormState, saved: IpExport): boolean =>
+  JSON.stringify(toPayload(form)) !== JSON.stringify(toPayload(fromExport(saved)));
+
+const MIN_DAYS = 1;
+const MAX_DAYS = 90;
+const daysInRange = (days: number): boolean => Number.isInteger(days) && days >= MIN_DAYS && days <= MAX_DAYS;
 
 const exportUrl = (name: string): string =>
   `${window.location.origin}/api/export/ips/${encodeURIComponent(name)}`;
@@ -76,7 +74,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   }, []);
 
   useEffect(() => {
-    if (!form || !form.category || !canPreview) return;
+    if (!form || !form.category || !canPreview || !daysInRange(form.days)) return;
     const requestId = ++previewRequestRef.current;
     const timer = setTimeout(async () => {
       const { name: _name, ...request } = toPayload(form);
@@ -219,7 +217,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
           <h3 className="text-sm font-medium text-gray-900 dark:text-white">Exports</h3>
           {isAdmin && (
             <button type="button" onClick={() => openExport('new')} className={buttonClass}
-              disabled={categories.length === 0}>
+              disabled={categories.length === 0 || saving}>
               + New export
             </button>
           )}
@@ -247,12 +245,12 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
                   <td className="py-2 pr-4">{exp.days}</td>
                   <td className="py-2 pr-4">{exp.exclude.length}</td>
                   <td className="py-2 text-right whitespace-nowrap">
-                    <button type="button" onClick={() => openExport(exp)}
+                    <button type="button" onClick={() => openExport(exp)} disabled={saving}
                       className="px-2 py-1 text-blue-600 dark:text-blue-400 hover:underline">
                       {isAdmin ? 'Edit' : 'View'}
                     </button>
                     {isAdmin && (
-                      <button type="button" onClick={() => handleDelete(exp)}
+                      <button type="button" onClick={() => handleDelete(exp)} disabled={saving}
                         className="px-2 py-1 text-red-600 dark:text-red-400 hover:underline">
                         Delete
                       </button>
@@ -270,6 +268,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
           <h3 className="text-sm font-medium text-gray-900 dark:text-white">
             {savedExport ? `${isAdmin ? 'Edit' : 'View'}: ${savedExport.name}` : 'New export'}
           </h3>
+
+          <fieldset disabled={saving} className="space-y-4">
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -310,10 +310,13 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
             </label>
             <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
               Days
-              <input type="number" min={1} max={90} value={form.days}
+              <input type="number" min={MIN_DAYS} max={MAX_DAYS} value={form.days}
                 onChange={(e) => updateForm({ days: Number(e.target.value) })}
                 className="w-20 px-2 py-1 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white" />
             </label>
+            {!daysInRange(form.days) && (
+              <span className="text-xs text-amber-700 dark:text-amber-400">Days must be {MIN_DAYS}–{MAX_DAYS}.</span>
+            )}
           </div>
 
           <div className="flex gap-2">
@@ -327,6 +330,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
               Close
             </button>
           </div>
+          </fieldset>
 
           {savedExport && (
             <div className="rounded-md bg-gray-50 dark:bg-gray-900/40 px-4 py-3 text-sm space-y-2">

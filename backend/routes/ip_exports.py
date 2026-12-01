@@ -14,11 +14,16 @@ from ..schemas import IpExportCreate, IpExportPreview, IpExportUpdate
 
 router = APIRouter(tags=["ip-exports"])
 
-SETTINGS_FIELDS = ('name', 'category', 'exclude', 'prefix24', 'days')
+BOOKKEEPING_FIELDS = ('id', 'created_at', 'updated_at')
 
 
 def _settings_json(row: IpExport) -> str:
-    return json.dumps({field: row.to_dict()[field] for field in SETTINGS_FIELDS})
+    return json.dumps({k: v for k, v in row.to_dict().items() if k not in BOOKKEEPING_FIELDS})
+
+
+def _log_change(db: AsyncSession, name: str, old: str | None, new: str | None) -> None:
+    db.add(SettingsChangelog(setting_key=f"ip_export:{name}", old_value=old, new_value=new,
+                             change_type='ip_export', requires_restart=False))
 
 
 async def _require_known_category(db: AsyncSession, category: str) -> str:
@@ -99,8 +104,7 @@ async def create_ip_export(
     values['category'] = await _require_known_category(db, data.category)
     row = IpExport(**values)
     db.add(row)
-    db.add(SettingsChangelog(setting_key=f"ip_export:{row.name}", old_value=None, new_value=_settings_json(row),
-                             change_type='ip_export', requires_restart=False))
+    _log_change(db, row.name, None, _settings_json(row))
     await _commit_unique_name(db)
     await db.refresh(row)
     return row.to_dict()
@@ -122,8 +126,7 @@ async def update_ip_export(
         setattr(row, key, value)
     new = _settings_json(row)
     if new != old:
-        db.add(SettingsChangelog(setting_key=f"ip_export:{row.name}", old_value=old, new_value=new,
-                                 change_type='ip_export', requires_restart=False))
+        _log_change(db, row.name, old, new)
     await _commit_unique_name(db)
     await db.refresh(row)
     return row.to_dict()
@@ -136,8 +139,7 @@ async def delete_ip_export(
     _: User = Depends(require_admin),
 ):
     row = await _get_or_404(db, export_id)
-    db.add(SettingsChangelog(setting_key=f"ip_export:{row.name}", old_value=_settings_json(row), new_value=None,
-                             change_type='ip_export', requires_restart=False))
+    _log_change(db, row.name, _settings_json(row), None)
     await db.delete(row)
     await db.commit()
     return {"message": "IP export deleted"}

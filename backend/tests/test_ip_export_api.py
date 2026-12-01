@@ -5,7 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
-from backend.models import ApiKey, DomainLabel, IpExport, Query, SettingsChangelog
+from backend.models import ApiKey, AppDefinition, DomainLabel, IpExport, Query, SettingsChangelog
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
@@ -304,3 +304,22 @@ async def test_category_removed_during_fetch_is_409_not_empty(async_readonly_cli
     r = await async_readonly_client.get("/api/export/ips/adult-ssl")
 
     assert r.status_code == 409
+
+
+async def test_export_category_left_only_on_disabled_definition_is_409(async_readonly_client: AsyncClient,
+                                                                       db_session):
+    db_session.add(AppDefinition(slug="g", name="G", category="Gaming", source="manual", enabled=False))
+    await db_session.commit()
+    await _export(db_session, category="Gaming")
+
+    r = await async_readonly_client.get("/api/export/ips/adult-ssl")
+
+    assert r.status_code == 409
+
+
+async def test_create_rejects_comma_in_exclude_keyword(async_admin_client: AsyncClient, db_session):
+    await _seed(db_session)
+
+    r = await async_admin_client.post("/api/ip-exports", json={"name": "x", "category": "Adult", "exclude": ["a,b"]})
+
+    assert r.status_code == 422

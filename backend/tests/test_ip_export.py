@@ -101,13 +101,22 @@ async def test_blocked_and_unanswered_contribute_nothing(db_session):
     assert await _collect(db_session) == []
 
 
-async def test_known_categories_unions_labels_and_definitions(db_session):
+async def test_known_categories_come_from_labels_only(db_session):
     await _label(db_session, "a.example", "Adult")
     await _label(db_session, "x.example", None)
-    db_session.add(AppDefinition(slug="g", name="G", category="Gaming", source="manual"))
+    db_session.add(AppDefinition(slug="g", name="G", category="Gaming", source="manual", enabled=False))
     await db_session.commit()
 
-    assert await known_categories(db_session) == ["Adult", "Gaming"]
+    assert await known_categories(db_session) == ["Adult"]
+
+
+async def test_known_categories_list_case_variants_once(db_session):
+    await _label(db_session, "a.example", "Adult")
+    await _label(db_session, "b.example", "Adult")
+    await _label(db_session, "c.example", "adult")
+
+    assert await known_categories(db_session) == ["Adult"]
+    assert await canonical_category(db_session, "ADULT") == "Adult"
 
 
 async def test_canonical_category(db_session):
@@ -136,3 +145,17 @@ async def test_category_matches_when_python_and_postgres_lowercase_differently(d
     await _lookup(db_session, "a.example", ["1.1.1.1"])
 
     assert await _collect(db_session, "İzmir") == ["1.1.1.1"]
+
+
+async def test_multicast_and_site_local_dropped(db_session):
+    await _label(db_session, "a.example")
+    await _lookup(db_session, "a.example", ["224.0.0.1", "239.1.2.3", "ff02::1", "ff0e::1", "fec0::1", "8.8.8.8"])
+
+    assert await _collect(db_session, prefix24=True) == ["8.8.8.0/24"]
+
+
+async def test_canonical_category_ignores_app_definition_only_categories(db_session):
+    db_session.add(AppDefinition(slug="g", name="G", category="Gaming", source="manual", enabled=False))
+    await db_session.commit()
+
+    assert await canonical_category(db_session, "Gaming") is None

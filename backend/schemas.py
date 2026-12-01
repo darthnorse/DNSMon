@@ -6,7 +6,7 @@ Shared across all route modules.
 import ipaddress
 import re
 from datetime import datetime, timedelta, timezone
-from typing import ClassVar, Dict, Literal, Optional, List, Tuple, Union, get_args, get_origin
+from typing import Annotated, ClassVar, Dict, Literal, Optional, List, Tuple, Union, get_args, get_origin
 
 from pydantic import BaseModel, Field as PydanticField, field_validator, model_validator
 
@@ -894,15 +894,26 @@ IP_EXPORT_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 IP_EXPORT_MAX_KEYWORDS = 100
 IP_EXPORT_MAX_KEYWORD_LENGTH = 100
 
+IpExportName = Annotated[str, PydanticField(min_length=1, max_length=64)]
+IpExportCategory = Annotated[str, PydanticField(min_length=1, max_length=50)]
+IpExportDays = Annotated[int, PydanticField(ge=1, le=90)]
 
-def _normalise_ip_export_name(v: str) -> str:
+
+def _normalise_ip_export_name(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return v
     v = v.strip().lower()
     if not IP_EXPORT_NAME_RE.match(v):
         raise ValueError("Name must use lowercase letters, digits and hyphens, and start with a letter or digit")
     return v
 
 
-def _normalise_exclude(v: List[str]) -> List[str]:
+def _normalise_exclude(v: Optional[List[str]]) -> Optional[List[str]]:
+    if v is None:
+        return v
+    # The editor shows keywords comma-separated, so a comma inside one would split into two on the next save.
+    if any(',' in k for k in v):
+        raise ValueError("Exclude keywords must not contain commas")
     keywords = list(dict.fromkeys(k.strip().lower() for k in v if k.strip()))
     if len(keywords) > IP_EXPORT_MAX_KEYWORDS:
         raise ValueError(f"At most {IP_EXPORT_MAX_KEYWORDS} exclude keywords")
@@ -912,47 +923,29 @@ def _normalise_exclude(v: List[str]) -> List[str]:
 
 
 class IpExportPreview(BaseModel):
-    category: str = PydanticField(min_length=1, max_length=50)
+    category: IpExportCategory
     exclude: List[str] = PydanticField(default_factory=list)
     prefix24: bool = False
-    days: int = PydanticField(default=30, ge=1, le=90)
+    days: IpExportDays = 30
 
-    @field_validator('exclude')
-    @classmethod
-    def check_exclude(cls, v):
-        return _normalise_exclude(v)
+    _check_exclude = field_validator('exclude')(_normalise_exclude)
 
 
 class IpExportCreate(IpExportPreview):
-    name: str = PydanticField(min_length=1, max_length=64)
+    name: IpExportName
 
-    @field_validator('name')
-    @classmethod
-    def check_name(cls, v):
-        return _normalise_ip_export_name(v)
+    _check_name = field_validator('name')(_normalise_ip_export_name)
 
 
-class IpExportUpdate(BaseModel):
-    name: Optional[str] = PydanticField(default=None, min_length=1, max_length=64)
-    category: Optional[str] = PydanticField(default=None, min_length=1, max_length=50)
+class IpExportUpdate(RejectsExplicitNulls):
+    name: Optional[IpExportName] = None
+    category: Optional[IpExportCategory] = None
     exclude: Optional[List[str]] = None
     prefix24: Optional[bool] = None
-    days: Optional[int] = PydanticField(default=None, ge=1, le=90)
+    days: Optional[IpExportDays] = None
 
-    @field_validator('name', 'category', 'exclude', 'prefix24', 'days', mode='before')
-    @classmethod
-    def reject_null(cls, v, info):
-        # Only an explicit null reaches a field validator; omitting a field is how a partial update keeps it.
-        if v is None:
-            raise ValueError(f"{info.field_name} cannot be null; omit it to keep the current value")
-        return v
+    _check_name = field_validator('name')(_normalise_ip_export_name)
+    _check_exclude = field_validator('exclude')(_normalise_exclude)
 
-    @field_validator('name')
-    @classmethod
-    def check_name(cls, v):
-        return _normalise_ip_export_name(v)
 
-    @field_validator('exclude')
-    @classmethod
-    def check_exclude(cls, v):
-        return _normalise_exclude(v)
+IpExportUpdate._NOT_NULL_FIELDS = tuple(IpExportUpdate.model_fields)

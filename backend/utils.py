@@ -25,6 +25,10 @@ _TLD_EXTRACT_PRIVATE = tldextract.TLDExtract(
     suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
 
 
+def escape_sql_like(value: str) -> str:
+    return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
 def is_public_suffix(domain: str) -> bool:
     """True when the domain IS a public suffix (co.uk, duckdns.org) rather than a
     name registered under one. Matching such an entry by suffix walk would tag

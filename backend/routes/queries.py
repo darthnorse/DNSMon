@@ -14,14 +14,9 @@ from ..models import Query, User, DomainLabel
 from ..schemas import GeoInfo, QueryContextResponse, QueryResponse
 from ..auth import get_current_user
 from ..geoip import get_geoip
-from ..utils import ensure_utc, normalize_ip, split_csv
+from ..utils import ensure_utc, escape_sql_like, normalize_ip, split_csv
 from .pdns import parse_domain
 from .stats import _parse_iso_date, time_range_conditions
-
-
-def escape_sql_like(value: str) -> str:
-    """Escape SQL LIKE wildcards to prevent unintended pattern matching"""
-    return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
 
 
 router = APIRouter(prefix="/api", tags=["queries"])
