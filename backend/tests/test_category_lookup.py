@@ -78,8 +78,17 @@ async def test_chunking_resolves_all(db_session, monkeypatch):
     assert got == {d: 'Adult' for d in domains}
 
 
-async def test_duplicate_domains_resolved_once(db_session):
+async def test_duplicate_domains_matched_once(db_session, monkeypatch):
     await _define(db_session, ['example.com'], 'Adult')
+    matched = []
+    original = cs.DomainMatcher.match
+
+    def spy(self, fqdn):
+        matched.append(fqdn)
+        return original(self, fqdn)
+    monkeypatch.setattr(cs.DomainMatcher, 'match', spy)
+
     got = await ClassificationService().resolve_categories(
         db_session, iter(['a.example.com', 'a.example.com']))
     assert got == {'a.example.com': 'Adult'}
+    assert matched == ['a.example.com']

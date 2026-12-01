@@ -263,11 +263,9 @@ export default function AlertRules() {
 
   const selectedCategories = splitCategories(formData.match_categories);
   const knownLower = new Set((knownCategories ?? []).map((c) => c.toLowerCase()));
-  const staleCategories = knownCategories === null
-    ? []
-    : selectedCategories.filter((c) => !knownLower.has(c.toLowerCase()));
-  // Without the list, saved names still show so the condition can be seen and removed.
-  const unlistedCategories = knownCategories === null ? selectedCategories : staleCategories;
+  // Without the list every saved name is unlisted, so the condition can still be seen and removed.
+  const unlistedCategories = selectedCategories.filter((c) => !knownLower.has(c.toLowerCase()));
+  const staleCategories = knownCategories === null ? [] : unlistedCategories;
 
   if (loading && !showForm) {
     return (
@@ -370,7 +368,7 @@ export default function AlertRules() {
               </p>
               {staleCategories.length > 0 && (
                 <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-                  {staleCategories.join(', ')}: No longer provided by any source.
+                  {staleCategories.join(', ')}: No enabled source assigns this category right now, so it can't match.
                 </p>
               )}
             </div>

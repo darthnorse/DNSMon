@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.alerts import AlertEngine
@@ -713,7 +714,6 @@ class _DbFailingClassifier:
     """Fails inside the database, which aborts the transaction of the session it was given."""
 
     async def resolve_categories(self, db, domains):
-        from sqlalchemy import text
         await db.execute(text("SELECT 1/0"))
 
 

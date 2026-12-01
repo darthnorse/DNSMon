@@ -597,10 +597,11 @@ class ClassificationService:
     @classmethod
     async def matchable_categories(cls, db: AsyncSession) -> list[str]:
         """Categories the matcher can assign, including ones not yet seen in traffic."""
+        has_matchable_domain = (
+            select(AppDomain.id).where(AppDomain.app_id == AppDefinition.id, *cls._MATCHABLE).exists())
         stmt = (
             select(AppDefinition.category).distinct()
-            .join(AppDomain, AppDomain.app_id == AppDefinition.id)
-            .where(*cls._MATCHABLE, AppDefinition.category.isnot(None))
+            .where(has_matchable_domain, AppDefinition.category.isnot(None))
             .order_by(AppDefinition.category)
         )
         return list((await db.execute(stmt)).scalars())
