@@ -129,3 +129,10 @@ async def test_exclusion_drops_a_domain_matching_any_keyword(db_session):
     await _lookup(db_session, "www.example", ["1.1.1.1"])
 
     assert await _collect(db_session, exclude=["cdn", "thumb"]) == ["1.1.1.1"]
+
+
+async def test_category_matches_when_python_and_postgres_lowercase_differently(db_session):
+    await _label(db_session, "a.example", "İzmir")
+    await _lookup(db_session, "a.example", ["1.1.1.1"])
+
+    assert await _collect(db_session, "İzmir") == ["1.1.1.1"]

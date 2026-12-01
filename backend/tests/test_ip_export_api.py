@@ -283,3 +283,24 @@ async def test_categories_endpoint(async_readonly_client: AsyncClient, db_sessio
     r = await async_readonly_client.get("/api/ip-exports/categories")
 
     assert r.json() == ["Adult", "Quiet"]
+
+
+async def test_category_removed_during_fetch_is_409_not_empty(async_readonly_client: AsyncClient, db_session,
+                                                              monkeypatch):
+    from sqlalchemy import update
+
+    from backend.ip_export import collect_export_ips
+
+    await _seed(db_session)
+    await _export(db_session)
+
+    async def reclassify_then_collect(db, *args):
+        await db.execute(update(DomainLabel).where(DomainLabel.category == "Adult").values(category=None))
+        await db.commit()
+        return await collect_export_ips(db, *args)
+
+    monkeypatch.setattr("backend.routes.ip_exports.collect_export_ips", reclassify_then_collect)
+
+    r = await async_readonly_client.get("/api/export/ips/adult-ssl")
+
+    assert r.status_code == 409

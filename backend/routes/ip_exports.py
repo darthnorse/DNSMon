@@ -52,11 +52,12 @@ async def export_ips(
     row = (await db.execute(select(IpExport).where(IpExport.name == name.lower()))).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="IP export not found")
-    # A category that no longer exists must not look like "no traffic": an empty 200 would
-    # make the firewall replace its alias with nothing.
+    entries = await collect_export_ips(db, row.category, row.exclude or [], row.prefix24, row.days)
+    # A category that no longer exists must not look like "no traffic": an empty 200 would make the
+    # firewall replace its alias with nothing. Checked after collecting, so a reclassify landing
+    # between the two statements ends in a 409 rather than an empty list.
     if await canonical_category(db, row.category) is None:
         raise HTTPException(status_code=409, detail=f"Category '{row.category}' no longer exists")
-    entries = await collect_export_ips(db, row.category, row.exclude or [], row.prefix24, row.days)
     return PlainTextResponse(format_entries(entries))
 
 

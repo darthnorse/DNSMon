@@ -35,7 +35,7 @@ async def collect_export_ips(db: AsyncSession, category: str, exclude: list[str]
     # Driving from the category's domains keeps Postgres on ix_queries_domain; a plain
     # join to domain_labels seq-scans every query in the window.
     category_domains = select(DomainLabel.domain).where(
-        func.lower(DomainLabel.category) == category.lower()).scalar_subquery()
+        func.lower(DomainLabel.category) == func.lower(literal(category))).scalar_subquery()
     patterns = [_like_pattern(k.lower()) for k in exclude]
     conditions = [
         Query.domain == func.any(func.array(category_domains)),
