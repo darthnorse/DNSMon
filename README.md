@@ -71,6 +71,13 @@ Some features depend on what each server reports:
 - **Top Uncategorized Domains** work-list shows what isn't labelled yet
 - Classify a domain in a click, with autocomplete and a "did you mean?" check, or manage your own definitions under **Settings** → **App Definitions**
 
+### Firewall IP Export
+- Publish the IPs a category's domains resolved to as a plain-text list that a firewall alias can fetch (OPNsense "URL Table (IPs)", pfSense "URL Table")
+- Named exports under **Settings** → **Firewall Export**: pick a category, exclude domains by keyword, optionally round IPv4 addresses to /24, and choose how many days back to look
+- Live preview of the list while you edit
+- Private and local addresses are never exported
+- Needs AdGuard Home or Technitium, since Pi-hole doesn't report answers
+
 ### Threat Detection (optional)
 - Flag queries to known malicious domains using the Q-Feeds threat feed (off by default; add your API key in **Settings** → **Insight Sources**)
 - Threat badges on queries and a **Malicious queries (24h)** tile on the Dashboard
@@ -307,6 +314,17 @@ GeoIP adds details to DNS answers, so it needs at least one AdGuard Home or Tech
 
 Check the **Saved key** line under the field afterwards: it shows the saved key's length and last 4 characters, so you can spot a browser or password manager filling in something else. Countries are added to new queries from then on; older queries aren't backfilled.
 
+### Setting Up a Firewall IP Export
+
+An export turns the IPs that one category's domains resolved to into a list a firewall can use as an alias, for example to route or inspect that traffic. It needs at least one AdGuard Home or Technitium server.
+
+1. In DNSMon, go to **Settings** → **API Keys** and create a read-only key.
+2. Go to **Settings** → **Firewall Export**, click **New export**, and give it a name (e.g. `streaming-list`), a category (e.g. `Streaming`), any keywords to exclude, and whether to round IPv4 addresses to /24. Check the preview, then save.
+3. Copy the export's URL, `https://<dnsmon>/api/export/ips/streaming-list`.
+4. In OPNsense, go to **Firewall** → **Aliases** and add an alias of type **URL Table (IPs)** with that URL. Set **Authorization** to Bearer and paste the API key. In pfSense, use a **URL Table** alias.
+
+Everything except the name lives in DNSMon, so changing an export's settings reaches the firewall on its next fetch. The list has one entry per line and nothing else. A fetch that fails returns an error rather than an empty list, so the firewall keeps its previous list. That includes an unknown export name, or a category that no longer exists.
+
 ### Setting Up Notifications
 
 1. Go to **Settings** → **Notifications**
@@ -430,6 +448,15 @@ curl -X POST -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: applicati
 - `GET /api/pdns/domain/{domain}` - IPs and CNAMEs a domain resolved to
 - `GET /api/pdns/ip/{ip}` - Domains and clients behind an IP
 - `GET /api/pdns/resolve?ip=&client=&at=` - Name a connection (`POST` for a batch)
+
+### Firewall IP Export
+- `GET /api/export/ips/{name}` - The export's list as plain text, one IP or /24 per line
+- `GET /api/ip-exports` - List exports
+- `POST /api/ip-exports` - Create an export (admin)
+- `PUT /api/ip-exports/{id}` - Update an export (admin)
+- `DELETE /api/ip-exports/{id}` - Delete an export (admin)
+- `POST /api/ip-exports/preview` - Preview a list from unsaved settings
+- `GET /api/ip-exports/categories` - Categories an export can use
 
 ### GeoIP
 - `GET /api/geoip` - Status
