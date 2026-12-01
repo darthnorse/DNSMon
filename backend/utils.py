@@ -25,6 +25,19 @@ _TLD_EXTRACT_PRIVATE = tldextract.TLDExtract(
     suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
 
 
+def public_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    address = getattr(address, 'ipv4_mapped', None) or address
+    # is_global alone lets multicast and IPv6 site-local through.
+    if (not address.is_global or address.is_multicast or address.is_reserved
+            or getattr(address, 'is_site_local', False)):
+        return None
+    return address
+
+
 def escape_sql_like(value: str) -> str:
     return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
 

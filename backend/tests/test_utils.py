@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from backend.utils import (
+    public_address,
     async_validate_url_safety,
     ensure_utc,
     registrable_domain,
@@ -119,3 +120,13 @@ def test_split_csv_trims_and_drops_empty_items():
 def test_split_csv_none_and_empty_give_empty_list():
     assert split_csv(None) == []
     assert split_csv("") == []
+
+
+def test_public_address_keeps_public_and_unwraps_mapped():
+    assert str(public_address("8.8.8.8")) == "8.8.8.8"
+    assert str(public_address("::ffff:8.8.8.8")) == "8.8.8.8"
+
+
+def test_public_address_rejects_non_site_addresses():
+    for value in ("192.168.1.1", "::ffff:192.168.1.1", "224.0.0.1", "ff02::1", "fec0::1", "240.0.0.1", "not-an-ip"):
+        assert public_address(value) is None, value

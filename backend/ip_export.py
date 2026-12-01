@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import DomainLabel, Query, utcnow
-from .utils import escape_sql_like
+from .utils import escape_sql_like, public_address
 
 # Categories come from domain_labels only, not app_definitions: a category whose definitions are
 # disabled has no labelled domains, and calling it "known" would turn its export into an empty 200.
@@ -54,10 +54,8 @@ async def collect_export_ips(db: AsyncSession, category: str, exclude: list[str]
 
     networks = set()
     for value in (await db.execute(stmt)).scalars():
-        ip = ipaddress.ip_address(str(value))
-        ip = getattr(ip, 'ipv4_mapped', None) or ip
-        # is_global still passes multicast and IPv6 site-local, neither of which is a site's address.
-        if not ip.is_global or ip.is_multicast or getattr(ip, 'is_site_local', False):
+        ip = public_address(str(value))
+        if ip is None:
             continue
         if prefix24 and ip.version == 4:
             networks.add(ipaddress.ip_network(f'{ip}/24', strict=False))

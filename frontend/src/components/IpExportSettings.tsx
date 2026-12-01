@@ -74,8 +74,12 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   }, []);
 
   useEffect(() => {
-    if (!form || !form.category || !canPreview || !daysInRange(form.days)) return;
     const requestId = ++previewRequestRef.current;
+    if (!form || !form.category || !canPreview || !daysInRange(form.days)) {
+      setPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
     const timer = setTimeout(async () => {
       const { name: _name, ...request } = toPayload(form);
       try {

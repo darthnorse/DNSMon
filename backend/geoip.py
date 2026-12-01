@@ -1,6 +1,5 @@
 import asyncio
 import gzip
-import ipaddress
 import logging
 import os
 import shutil
@@ -18,6 +17,7 @@ from sqlalchemy import update
 from .database import async_session_maker
 from .models import GeoipSettings, utcnow
 from .schemas import GeoInfo
+from .utils import public_address
 
 logger = logging.getLogger(__name__)
 
@@ -164,18 +164,6 @@ def _asn_fields(record: dict) -> dict:
     }
 
 
-def _public_address(ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    try:
-        address = ipaddress.ip_address(ip)
-    except ValueError:
-        return None
-    address = getattr(address, 'ipv4_mapped', None) or address
-    # is_global alone lets multicast through.
-    if not address.is_global or address.is_multicast or address.is_reserved:
-        return None
-    return address
-
-
 class GeoIPService:
     """The two databases on disk and their readers. Knows nothing of the DB: outcomes
     of the last refresh stay on the object for refresh_from_settings to record."""
@@ -225,7 +213,7 @@ class GeoIPService:
             return {}
 
     def lookup(self, ip: str) -> GeoInfo | None:
-        address = _public_address(ip)
+        address = public_address(ip)
         if address is None:
             return None
         fields = {**self._record(CITY_EDITION, address, _city_fields),
@@ -233,7 +221,7 @@ class GeoIPService:
         return GeoInfo(**fields) if fields else None
 
     def countries(self, ips: Iterable[str]) -> list[str]:
-        addresses = filter(None, map(_public_address, ips))
+        addresses = filter(None, map(public_address, ips))
         codes = (self._record(CITY_EDITION, address, _city_fields).get('country') for address in addresses)
         return list(dict.fromkeys(code for code in codes if code))
 

@@ -899,18 +899,14 @@ IpExportCategory = Annotated[str, PydanticField(min_length=1, max_length=50)]
 IpExportDays = Annotated[int, PydanticField(ge=1, le=90)]
 
 
-def _normalise_ip_export_name(v: Optional[str]) -> Optional[str]:
-    if v is None:
-        return v
+def _normalise_ip_export_name(v: str) -> str:
     v = v.strip().lower()
     if not IP_EXPORT_NAME_RE.match(v):
         raise ValueError("Name must use lowercase letters, digits and hyphens, and start with a letter or digit")
     return v
 
 
-def _normalise_exclude(v: Optional[List[str]]) -> Optional[List[str]]:
-    if v is None:
-        return v
+def _normalise_exclude(v: List[str]) -> List[str]:
     # The editor shows keywords comma-separated, so a comma inside one would split into two on the next save.
     if any(',' in k for k in v):
         raise ValueError("Exclude keywords must not contain commas")
