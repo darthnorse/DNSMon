@@ -323,3 +323,102 @@ async def test_create_rejects_comma_in_exclude_keyword(async_admin_client: Async
     r = await async_admin_client.post("/api/ip-exports", json={"name": "x", "category": "Adult", "exclude": ["a,b"]})
 
     assert r.status_code == 422
+
+
+async def _lookups(db_session, rows: list[tuple[str, list[str], str | None]]) -> None:
+    for i, (domain, answers, category) in enumerate(rows):
+        if category is not None and await db_session.get(DomainLabel, domain) is None:
+            db_session.add(DomainLabel(domain=domain, category=category))
+        db_session.add(Query(timestamp=NOW - timedelta(seconds=100 + i), domain=domain, client_ip="192.168.1.20",
+                             server="adguard1", answer_ips=answers))
+    await db_session.commit()
+
+
+async def _shared(client: AsyncClient, **body) -> dict:
+    r = await client.post("/api/ip-exports/preview/domains", json={"category": "Adult", **body})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_shared_domains_lists_own_and_other(async_readonly_client: AsyncClient, db_session):
+    await _lookups(db_session, [
+        ("cdn.adult.example", ["92.38.145.10"], "Adult"),
+        ("cdn.adult.example", ["92.38.145.10"], "Adult"),
+        ("update.vendor.example", ["92.38.145.200"], "Software"),
+    ])
+
+    body = await _shared(async_readonly_client, prefix24=True)
+
+    assert body["truncated"] is False
+    [entry] = body["entries"]
+    assert entry["entry"] == "92.38.145.0/24"
+    assert entry["own"] == [{"domain": "cdn.adult.example", "lookups": 2, "excluded": False}]
+    assert entry["other"] == [{"domain": "update.vendor.example", "category": "Software", "lookups": 1}]
+    assert entry["other_total"] == 1
+
+
+async def test_shared_domains_marks_excluded_own_domain(async_readonly_client: AsyncClient, db_session):
+    await _lookups(db_session, [
+        ("cdn.adult.example", ["92.38.145.10"], "Adult"),
+        ("www.adult.example", ["92.38.145.11"], "Adult"),
+    ])
+
+    body = await _shared(async_readonly_client, prefix24=True, exclude=["cdn"])
+
+    [entry] = body["entries"]
+    assert {d["domain"]: d["excluded"] for d in entry["own"]} == {"cdn.adult.example": True,
+                                                                  "www.adult.example": False}
+    assert entry["other"] == []
+
+
+async def test_shared_domains_exact_ipv6_entry(async_readonly_client: AsyncClient, db_session):
+    await _lookups(db_session, [
+        ("www.adult.example", ["2606:4700:3034:0:0:0:6815:5ad9"], "Adult"),
+        ("other.example", ["2606:4700:3034::6815:5ad9"], "News"),
+    ])
+
+    [entry] = (await _shared(async_readonly_client))["entries"]
+
+    assert entry["entry"] == "2606:4700:3034::6815:5ad9"
+    assert [d["domain"] for d in entry["own"]] == ["www.adult.example"]
+    assert [d["domain"] for d in entry["other"]] == ["other.example"]
+
+
+async def test_shared_domains_unlabelled_domain_is_other_with_null_category(async_readonly_client: AsyncClient,
+                                                                             db_session):
+    await _lookups(db_session, [
+        ("www.adult.example", ["8.8.8.8"], "Adult"),
+        ("mystery.example", ["8.8.8.8"], None),
+    ])
+
+    [entry] = (await _shared(async_readonly_client))["entries"]
+
+    assert entry["other"] == [{"domain": "mystery.example", "category": None, "lookups": 1}]
+
+
+async def test_shared_domains_caps_other_at_20_with_total(async_readonly_client: AsyncClient, db_session):
+    rows = [("www.adult.example", ["8.8.8.8"], "Adult")]
+    rows += [(f"site{i:02d}.example", ["8.8.8.8"] , "News") for i in range(25)]
+    await _lookups(db_session, rows)
+
+    [entry] = (await _shared(async_readonly_client))["entries"]
+
+    assert len(entry["other"]) == 20
+    assert entry["other_total"] == 25
+
+
+async def test_shared_domains_truncates_after_limit(db_session):
+    from backend.ip_export import describe_entries
+
+    await _lookups(db_session, [("www.adult.example", ["8.8.8.8", "1.1.1.1"], "Adult")])
+
+    body = await describe_entries(db_session, "Adult", [], False, 30, max_hosts=1)
+
+    assert body["truncated"] is True
+    assert [e["entry"] for e in body["entries"]] == ["1.1.1.1"]
+
+
+async def test_shared_domains_unknown_category_400(async_readonly_client: AsyncClient, db_session):
+    r = await async_readonly_client.post("/api/ip-exports/preview/domains", json={"category": "Nope"})
+
+    assert r.status_code == 400

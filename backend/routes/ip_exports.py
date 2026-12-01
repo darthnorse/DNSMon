@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user, require_admin
 from ..database import get_db
-from ..ip_export import canonical_category, collect_export_ips, format_entries, known_categories
+from ..ip_export import canonical_category, collect_export_ips, describe_entries, format_entries, known_categories
 from ..models import IpExport, SettingsChangelog, User
 from ..schemas import IpExportCreate, IpExportPreview, IpExportUpdate
 
@@ -92,6 +92,16 @@ async def preview_ip_export(
     category = await _require_known_category(db, data.category)
     entries = await collect_export_ips(db, category, data.exclude, data.prefix24, data.days)
     return {"entries": entries, "count": len(entries)}
+
+
+@router.post("/api/ip-exports/preview/domains")
+async def preview_ip_export_domains(
+    data: IpExportPreview,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    category = await _require_known_category(db, data.category)
+    return await describe_entries(db, category, data.exclude, data.prefix24, data.days)
 
 
 @router.post("/api/ip-exports", status_code=201)
