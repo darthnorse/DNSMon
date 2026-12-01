@@ -7,6 +7,7 @@ from collections import Counter, OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict
 from sqlalchemy import select, and_
+from sqlalchemy.ext.asyncio import AsyncSession
 from .models import Query, AlertRule, AlertHistory
 from .database import async_session_maker
 from .constants import BLOCKED_STATUSES
@@ -199,7 +200,8 @@ class AlertEngine:
     async def _get_cached_patterns(self, rule: AlertRule) -> Dict[str, object]:
         """
         Get or compile patterns for a rule.
-        Returns dict with 'domain', 'client_ip', 'client_hostname', 'exclude_client_ips', 'countries' keys.
+        Returns dict with 'domain', 'client_ip', 'client_hostname', 'exclude_client_ips', 'countries',
+        'categories' keys ('categories' lower-cased).
         Uses LRU eviction to prevent unbounded memory growth.
         """
         async with self._cache_lock:
@@ -214,6 +216,7 @@ class AlertEngine:
                 'client_hostname': self._compile_patterns(rule.client_hostname_pattern),
                 'exclude_client_ips': self._compile_ip_excludes(rule.exclude_client_ips),
                 'countries': set(split_csv(rule.match_countries)),
+                'categories': frozenset(c.lower() for c in split_csv(rule.match_categories)),
             }
             self._pattern_cache[rule.id] = cached
 
@@ -279,21 +282,40 @@ class AlertEngine:
                 found[domain] = hit[0]
         return found
 
+    async def _resolve_categories(self, db: Optional[AsyncSession], rules: List[AlertRule],
+                                  queries: List) -> Dict[str, str]:
+        """Map domain -> category for this batch, empty when no rule wants it.
+
+        Read live for the same reason as _resolve_threats. A failed lookup returns
+        {} so category conditions fail closed while keyword conditions still run."""
+        if not self._classification_service or not any(r.match_categories for r in rules):
+            return {}
+        try:
+            return await self._classification_service.resolve_categories(
+                db, list(dict.fromkeys(q.domain for q in queries)))
+        except Exception as e:
+            logger.error(f"Category lookup failed; category conditions match nothing this batch: {e}",
+                         exc_info=True)
+            return {}
+
     def _evaluate_query_against_rules(
         self,
         query: Query,
         rules: List[AlertRule],
         cached_patterns: Dict[int, Dict[str, object]],
-        threat_domains: Optional[Dict[str, str]] = None
+        threat_domains: Optional[Dict[str, str]] = None,
+        domain_categories: Optional[Dict[str, str]] = None,
     ) -> List[int]:
         """
         Evaluate a query against a list of alert rules (no DB access).
         Uses pre-compiled cached patterns for performance. `threat_domains` maps
-        domain -> threat_type for this batch; None/empty makes a match_threat
-        rule match nothing (fail closed).
+        domain -> threat_type and `domain_categories` domain -> category for this
+        batch; None/empty makes a match_threat or category condition match nothing
+        (fail closed). A rule's categories and domain keywords combine as OR.
         Returns list of matching rule IDs.
         """
         threat_domains = threat_domains or {}
+        domain_categories = domain_categories or {}
         matching_rules = []
 
         for rule in rules:
@@ -321,28 +343,24 @@ class AlertEngine:
             if ip_excludes is not None and not ip_excludes.is_empty and ip_excludes.matches(query.client_ip):
                 continue
 
-            # Check if query matches rule patterns
-            matches = True
-
+            categories = patterns.get('categories')
             domain_patterns = patterns.get('domain', [])
-            if domain_patterns:
-                if not self._matches_compiled_patterns(query.domain, domain_patterns):
-                    matches = False
+            if categories or domain_patterns:
+                category_hit = bool(categories) and (
+                    (domain_categories.get(query.domain) or '').lower() in categories)
+                if not category_hit and not (
+                        domain_patterns and self._matches_compiled_patterns(query.domain, domain_patterns)):
+                    continue
 
-            if matches:
-                ip_patterns = patterns.get('client_ip', [])
-                if ip_patterns:
-                    if not self._matches_compiled_patterns(query.client_ip, ip_patterns):
-                        matches = False
+            ip_patterns = patterns.get('client_ip', [])
+            if ip_patterns and not self._matches_compiled_patterns(query.client_ip, ip_patterns):
+                continue
 
-            if matches:
-                hostname_patterns = patterns.get('client_hostname', [])
-                if hostname_patterns:
-                    if not self._matches_compiled_patterns(query.client_hostname, hostname_patterns):
-                        matches = False
+            hostname_patterns = patterns.get('client_hostname', [])
+            if hostname_patterns and not self._matches_compiled_patterns(query.client_hostname, hostname_patterns):
+                continue
 
-            if matches:
-                matching_rules.append(rule.id)
+            matching_rules.append(rule.id)
 
         return matching_rules
 
@@ -475,9 +493,10 @@ class AlertEngine:
                         break  # No more queries
 
                     threat_domains = self._resolve_threats(rules, queries)
+                    domain_categories = await self._resolve_categories(session, rules, queries)
                     for query in queries:
                         rule_ids = self._evaluate_query_against_rules(
-                            query, rules, cached_patterns, threat_domains)
+                            query, rules, cached_patterns, threat_domains, domain_categories)
                         if rule_ids:
                             matches.append((query, rule_ids))
                             if len(matches) >= max_matches:
@@ -523,6 +542,7 @@ class AlertEngine:
                     cached_patterns[rule.id] = await self._get_cached_patterns(rule)
 
                 threat_domains = self._resolve_threats(rules, queries)
+                domain_categories = await self._resolve_categories(session, rules, queries)
                 matches = []
                 matches_per_rule: Counter = Counter()
                 active_rules = list(rules)
@@ -532,7 +552,7 @@ class AlertEngine:
                         break
 
                     rule_ids = self._evaluate_query_against_rules(
-                        query, active_rules, cached_patterns, threat_domains)
+                        query, active_rules, cached_patterns, threat_domains, domain_categories)
                     if not rule_ids:
                         continue
 

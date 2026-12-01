@@ -30,7 +30,7 @@ def _rule(id=1, name="r", domain_pattern=None, client_ip_pattern=None,
           client_hostname_pattern=None, exclude_domains=None,
           exclude_client_ips=None,
           match_status="any", match_threat=False, match_countries=None,
-          cooldown_minutes=5, enabled=True) -> AlertRule:
+          match_categories=None, cooldown_minutes=5, enabled=True) -> AlertRule:
     return AlertRule(
         id=id, name=name,
         domain_pattern=domain_pattern,
@@ -42,6 +42,7 @@ def _rule(id=1, name="r", domain_pattern=None, client_ip_pattern=None,
         match_status=match_status,
         match_threat=match_threat,
         match_countries=match_countries,
+        match_categories=match_categories,
         enabled=enabled,
     )
 
@@ -604,3 +605,117 @@ async def test_editing_match_countries_takes_effect_after_invalidation():
     patterns = {1: await engine._get_cached_patterns(rule)}
     assert patterns[1]["countries"] == {"RU"}
     assert engine._evaluate_query_against_rules(_q(answer_countries=["CN"]), [rule], patterns) == []
+
+
+# ---------------------------------------------------------------------------
+# Category matching: (category OR keyword), exclusions first
+# ---------------------------------------------------------------------------
+
+async def _eval(rule, query, categories):
+    e = AlertEngine()
+    cached = {rule.id: await e._get_cached_patterns(rule)}
+    return e._evaluate_query_against_rules(query, [rule], cached, domain_categories=categories)
+
+
+async def test_category_only_rule_matches_category():
+    rule = _rule(match_categories="Adult")
+    assert await _eval(rule, _q(domain="x.com"), {"x.com": "Adult"}) == [rule.id]
+
+
+async def test_category_only_rule_ignores_other_category_and_unknown():
+    rule = _rule(match_categories="Adult")
+    assert await _eval(rule, _q(domain="x.com"), {"x.com": "Gambling"}) == []
+    assert await _eval(rule, _q(domain="x.com"), {}) == []
+
+
+async def test_category_or_keyword_either_fires():
+    rule = _rule(match_categories="Adult", domain_pattern="porn")
+    assert await _eval(rule, _q(domain="x.com"), {"x.com": "Adult"}) == [rule.id]
+    assert await _eval(rule, _q(domain="porn.test"), {}) == [rule.id]
+    assert await _eval(rule, _q(domain="news.test"), {"news.test": "News"}) == []
+
+
+async def test_category_case_insensitive():
+    rule = _rule(match_categories="adult")
+    assert await _eval(rule, _q(domain="x.com"), {"x.com": "Adult"}) == [rule.id]
+
+
+async def test_exclude_keyword_beats_category():
+    rule = _rule(match_categories="Adult", exclude_domains="safe")
+    assert await _eval(rule, _q(domain="safe.x.com"), {"safe.x.com": "Adult"}) == []
+
+
+async def test_excluded_client_beats_category():
+    rule = _rule(match_categories="Adult", exclude_client_ips="192.168.1.10")
+    assert await _eval(rule, _q(domain="x.com"), {"x.com": "Adult"}) == []
+
+
+async def test_category_ands_with_status_and_client():
+    blocked_only = _rule(match_categories="Adult", match_status="blocked")
+    assert await _eval(blocked_only, _q(domain="x.com", status="OK"), {"x.com": "Adult"}) == []
+    one_client = _rule(match_categories="Adult", client_ip_pattern="10.0.0.5")
+    assert await _eval(one_client, _q(domain="x.com"), {"x.com": "Adult"}) == []
+
+
+async def test_no_categories_map_fails_closed():
+    category_rule = _rule(id=1, match_categories="Adult")
+    keyword_rule = _rule(id=2, domain_pattern="x")
+    e = AlertEngine()
+    cached = {r.id: await e._get_cached_patterns(r) for r in (category_rule, keyword_rule)}
+    matches = e._evaluate_query_against_rules(
+        _q(domain="x.com"), [category_rule, keyword_rule], cached, domain_categories=None)
+    assert matches == [keyword_rule.id]
+
+
+class _FakeClassifier:
+    def __init__(self, result=None, error=None):
+        self.calls = []
+        self.result = result or {}
+        self.error = error
+
+    async def resolve_categories(self, db, domains):
+        self.calls.append(list(domains))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+async def test_resolve_categories_skipped_without_category_rules():
+    fake = _FakeClassifier({"x.com": "Adult"})
+    e = AlertEngine(fake)
+    got = await e._resolve_categories(None, [_rule(domain_pattern="x")], [_q(domain="x.com")])
+    assert got == {}
+    assert fake.calls == []
+
+
+async def test_resolve_categories_looks_up_batch_domains_once():
+    fake = _FakeClassifier({"x.com": "Adult"})
+    e = AlertEngine(fake)
+    got = await e._resolve_categories(
+        None, [_rule(match_categories="Adult")], [_q(domain="x.com"), _q(domain="x.com")])
+    assert got == {"x.com": "Adult"}
+    assert fake.calls == [["x.com"]]
+
+
+async def test_resolve_categories_error_returns_empty(caplog):
+    e = AlertEngine(_FakeClassifier(error=RuntimeError("db down")))
+    got = await e._resolve_categories(None, [_rule(match_categories="Adult")], [_q(domain="x.com")])
+    assert got == {}
+    assert "db down" in caplog.text
+
+
+async def test_evaluate_queries_fires_category_rule_from_live_definitions(db_session):
+    from backend.classification_service import ClassificationService
+    from backend.models import AppDefinition, AppDomain
+    ad = AppDefinition(slug="adult", name="Adult", category="Adult", source="blocklist",
+                       is_category_only=True)
+    db_session.add(ad)
+    await db_session.flush()
+    db_session.add(AppDomain(domain="example.com", app_id=ad.id, is_wildcard=False))
+    rule = AlertRule(name="cat", match_categories="adult", match_status="any", enabled=True)
+    db_session.add(rule)
+    await db_session.commit()
+
+    e = AlertEngine(ClassificationService())
+    matches = await e.evaluate_queries([_q(domain="cdn.example.com"), _q(domain="other.test")])
+    assert [(q.domain, ids) for q, ids in matches] == [("cdn.example.com", [rule.id])]
