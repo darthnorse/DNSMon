@@ -76,10 +76,10 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
   useEffect(() => {
     if (!openMenu) return;
     const { container, panel, trigger } = menuRefs[openMenu];
-    if (navOpenedByKeyboard.current) {
+    if (openMenu === 'nav' && navOpenedByKeyboard.current) {
       panel.current?.querySelector('a')?.focus();
-      navOpenedByKeyboard.current = false;
     }
+    navOpenedByKeyboard.current = false;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
@@ -197,7 +197,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
             <button
               ref={navButtonRef}
               onClick={(event) => {
-                navOpenedByKeyboard.current = event.detail === 0;
+                navOpenedByKeyboard.current = !navMenuOpen && event.detail === 0;
                 toggleMenu('nav');
               }}
               className="lg:hidden flex-shrink-0 -ml-2 mr-1 p-2 rounded-md text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
