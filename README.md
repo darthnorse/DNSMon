@@ -110,6 +110,7 @@ Some features depend on what each server reports:
 - Match on blocked or allowed queries only, with or without a pattern
 - Alert on queries to malicious domains (needs a threat feed)
 - Alert when a query resolves to chosen countries (needs GeoIP and a server that reports answers)
+- Alert on domain categories from the classifier (e.g. Gambling or Social); a rule fires on a matching category **or** keyword, and exclusions still apply
 - Configurable cooldown periods to prevent alert spam
 - Batched notifications for multiple matches
 
@@ -119,7 +120,7 @@ Some features depend on what each server reports:
 - **Ntfy** - Self-hosted or ntfy.sh
 - **Discord** - Webhook integration
 - **Webhook** - Generic HTTP webhooks (POST/PUT/GET)
-- Custom message templates with variables
+- Custom message templates with variables (e.g. `{rule_name}`, `{query_list}`, `{countries}`, `{categories}`)
 - Per-channel enable/disable and error tracking
 
 ### Configuration Sync
@@ -354,6 +355,7 @@ Everything except the name lives in DNSMon, so changing an export's settings rea
 1. Go to **Alert Rules**
 2. Click **Create Rule**
 3. Configure patterns:
+   - **Categories**: pick classifier categories; the rule fires on a category **or** a domain pattern
    - **Domain Pattern**: `*ads*,*tracker*,*malware*` (comma-separated)
    - **Client IP Pattern**: `192.168.1.100` or `192.168.1.*`
    - **Exclude Domains**: `safe-site.com,another-safe.com`
@@ -471,6 +473,7 @@ curl -X POST -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: applicati
 
 ### Alert Rules
 - `GET /api/alert-rules` - List rules
+- `GET /api/alert-rules/categories` - Categories a rule can match
 - `POST /api/alert-rules` - Create rule
 - `PUT /api/alert-rules/{id}` - Update rule
 - `DELETE /api/alert-rules/{id}` - Delete rule
