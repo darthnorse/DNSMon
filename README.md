@@ -113,6 +113,7 @@ Some features depend on what each server reports:
 - Alert on domain categories from the classifier (e.g. Gambling or Social); a rule fires on a matching category **or** keyword, and exclusions still apply
 - Configurable cooldown periods to prevent alert spam
 - Batched notifications for multiple matches
+- Per-channel options: deduplicate domains, and tag each domain with its matched category
 
 ### Multi-Channel Notifications
 - **Telegram** - Bot integration with chat ID support

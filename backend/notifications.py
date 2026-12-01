@@ -467,7 +467,8 @@ class NotificationService:
     def _build_batch_context(self, queries: List, rule: AlertRule,
                              matches_per_query: List[Dict[str, List[str]]],
                              dedupe: bool = False,
-                             categories: Optional[Dict[str, str]] = None) -> AlertContext:
+                             categories: Optional[Dict[str, str]] = None,
+                             tag_categories: bool = False) -> AlertContext:
         """Build alert context from a batch of queries.
 
         Args:
@@ -476,8 +477,10 @@ class NotificationService:
             matches_per_query: Country matches aligned with queries
             dedupe: If True, only include unique domain-client pairs. If False, include all.
             categories: domain -> matched category, from _rule_categories
+            tag_categories: If True, each query line also shows its matched category.
         """
         categories = categories or {}
+        line_categories = categories if tag_categories else {}
         first_query = queries[0]
         matched_countries = dict.fromkeys(code for m in matches_per_query for code in m)
         matched_ips = dict.fromkeys(ip for m in matches_per_query for ips in m.values() for ip in ips)
@@ -502,7 +505,7 @@ class NotificationService:
                 if client_display and client_display not in seen_clients:
                     seen_clients.add(client_display)
                     clients.append(client_display)
-            query_lines = [self._query_line(domain, client, merged, categories.get(domain))
+            query_lines = [self._query_line(domain, client, merged, line_categories.get(domain))
                            for (domain, client), merged in pair_matches.items()]
         else:
             # Include all queries (with duplicates)
@@ -511,7 +514,7 @@ class NotificationService:
             clients = []
             for q, matches in zip(queries, matches_per_query):
                 client_display = q.client_hostname or q.client_ip
-                query_lines.append(self._query_line(q.domain, client_display, matches, categories.get(q.domain)))
+                query_lines.append(self._query_line(q.domain, client_display, matches, line_categories.get(q.domain)))
                 if q.domain:
                     domains.append(q.domain)
                 clients.append(client_display)
@@ -544,9 +547,11 @@ class NotificationService:
         categories = await self._rule_categories(queries, rule)
 
         def build_context(channel: NotificationChannel) -> AlertContext:
-            dedupe = channel.config.get('dedupe_domains', False) if channel.config else False
-            return self._build_batch_context(queries, rule, matches_per_query, dedupe=dedupe,
-                                             categories=categories)
+            config = channel.config or {}
+            return self._build_batch_context(queries, rule, matches_per_query,
+                                             dedupe=config.get('dedupe_domains', False),
+                                             categories=categories,
+                                             tag_categories=config.get('category_tags', False))
 
         return await self._send_to_all_channels(build_context, f"batch alert ({len(queries)} queries)")
 

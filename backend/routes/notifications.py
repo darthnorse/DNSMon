@@ -60,7 +60,10 @@ async def get_template_variables(_: User = Depends(get_current_user)):
 @router.get("/channel-types")
 async def get_channel_types(_: User = Depends(get_current_user)):
     """Get list of supported channel types with their configuration requirements"""
-    dedupe_option = {"name": "dedupe_domains", "label": "Deduplicate domains", "type": "checkbox", "required": False, "description": "Show only unique domains instead of all matches"}
+    batch_options = [
+        {"name": "dedupe_domains", "label": "Deduplicate domains", "type": "checkbox", "required": False, "description": "Show only unique domains instead of all matches"},
+        {"name": "category_tags", "label": "Show categories next to domains", "type": "checkbox", "required": False, "description": "Tag each domain with its matched category, for rules with a category condition"},
+    ]
 
     return {
         "channel_types": [
@@ -71,7 +74,7 @@ async def get_channel_types(_: User = Depends(get_current_user)):
                 "config_fields": [
                     {"name": "bot_token", "label": "Bot Token", "type": "password", "required": True},
                     {"name": "chat_id", "label": "Chat ID", "type": "text", "required": True},
-                    dedupe_option,
+                    *batch_options,
                 ]
             },
             {
@@ -84,7 +87,7 @@ async def get_channel_types(_: User = Depends(get_current_user)):
                     {"name": "title", "label": "Title", "type": "text", "required": False, "placeholder": "DNSMon Alert"},
                     {"name": "priority", "label": "Priority (-2 to 2)", "type": "number", "required": False, "placeholder": "0"},
                     {"name": "sound", "label": "Sound", "type": "text", "required": False, "placeholder": "pushover"},
-                    dedupe_option,
+                    *batch_options,
                 ]
             },
             {
@@ -97,7 +100,7 @@ async def get_channel_types(_: User = Depends(get_current_user)):
                     {"name": "title", "label": "Title", "type": "text", "required": False, "placeholder": "DNSMon Alert"},
                     {"name": "priority", "label": "Priority (1-5)", "type": "number", "required": False, "placeholder": "3"},
                     {"name": "auth_token", "label": "Auth Token", "type": "password", "required": False},
-                    dedupe_option,
+                    *batch_options,
                 ]
             },
             {
@@ -106,7 +109,7 @@ async def get_channel_types(_: User = Depends(get_current_user)):
                 "icon": "discord",
                 "config_fields": [
                     {"name": "webhook_url", "label": "Webhook URL", "type": "password", "required": True},
-                    dedupe_option,
+                    *batch_options,
                 ]
             },
             {
@@ -116,7 +119,7 @@ async def get_channel_types(_: User = Depends(get_current_user)):
                 "config_fields": [
                     {"name": "url", "label": "URL", "type": "text", "required": True},
                     {"name": "method", "label": "Method", "type": "select", "required": False, "options": ["POST", "PUT", "GET"], "placeholder": "POST"},
-                    dedupe_option,
+                    *batch_options,
                 ]
             },
         ]
