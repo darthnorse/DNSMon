@@ -75,6 +75,7 @@ Some features depend on what each server reports:
 - Publish the IPs a category's domains resolved to as a plain-text list that a firewall alias can fetch (OPNsense "URL Table (IPs)", pfSense "URL Table")
 - Named exports under **Settings** → **Firewall Export**: pick a category, exclude domains by keyword, optionally round IPv4 addresses to /24, and choose how many days back to look
 - Live preview of the list while you edit
+- The preview flags ranges that other sites also resolve into (common on shared CDNs when rounding to /24), shows the domains behind each entry, and lets you exclude a domain in one click
 - Private and local addresses are never exported
 - Needs AdGuard Home or Technitium, since Pi-hole doesn't report answers
 
@@ -456,6 +457,7 @@ curl -X POST -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: applicati
 - `PUT /api/ip-exports/{id}` - Update an export (admin)
 - `DELETE /api/ip-exports/{id}` - Delete an export (admin)
 - `POST /api/ip-exports/preview` - Preview a list from unsaved settings
+- `POST /api/ip-exports/preview/domains` - The domains behind each preview entry, and which ranges are shared with other sites
 - `GET /api/ip-exports/categories` - Categories an export can use
 
 ### GeoIP
