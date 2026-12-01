@@ -120,15 +120,27 @@ async def describe_entries(db: AsyncSession, category: str, exclude: list[str], 
         stmt = select(DomainLabel.domain, DomainLabel.category, is_own).where(DomainLabel.domain.in_(domains))
         labels = {d: (cat, bool(own)) for d, cat, own in (await db.execute(stmt)).all()}
 
+    own_domains = {d for d, (_, own) in labels.items() if own}
+    # A CDN's own hostname (thumb.site.example CNAME 123.rsc.cdn.example) is the same service, so
+    # it counts with the category instead of marking the range as shared with another site.
+    cname_targets: set[str] = set()
+    if own_domains:
+        stmt = (select(func.unnest(Query.answer_cnames)).distinct()
+                .where(Query.domain.in_(own_domains), Query.answer_cnames.isnot(None),
+                       Query.timestamp >= utcnow() - timedelta(days=days)))
+        cname_targets = set((await db.execute(stmt)).scalars()) & domains
+
     keywords = [k.lower() for k in exclude]
     geoip = get_geoip()
     described = []
     for entry in entries:
         by_lookups = sorted(counts[entry].items(), key=lambda item: (-item[1], item[0]))
-        own = [{'domain': d, 'lookups': n, 'excluded': any(k in d.lower() for k in keywords)}
-               for d, n in by_lookups if labels.get(d, (None, False))[1]]
+        own = [{'domain': d, 'lookups': n, 'excluded': any(k in d.lower() for k in keywords), 'via_cname': False}
+               for d, n in by_lookups if d in own_domains]
+        own += [{'domain': d, 'lookups': n, 'excluded': False, 'via_cname': True}
+                for d, n in by_lookups if d in cname_targets and d not in own_domains]
         other = [{'domain': d, 'category': labels.get(d, (None, False))[0], 'lookups': n}
-                 for d, n in by_lookups if not labels.get(d, (None, False))[1]]
+                 for d, n in by_lookups if d not in own_domains and d not in cname_targets]
         info = geoip.lookup(str(networks[entry].network_address))
         described.append({'entry': entry, 'org': info.org if info else None, 'own': own,
                           'other': other[:OTHER_DOMAIN_LIMIT], 'other_total': len(other)})

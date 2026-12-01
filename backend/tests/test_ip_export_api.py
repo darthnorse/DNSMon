@@ -352,7 +352,7 @@ async def test_shared_domains_lists_own_and_other(async_readonly_client: AsyncCl
     assert body["truncated"] is False
     [entry] = body["entries"]
     assert entry["entry"] == "92.38.145.0/24"
-    assert entry["own"] == [{"domain": "cdn.adult.example", "lookups": 2, "excluded": False}]
+    assert entry["own"] == [{"domain": "cdn.adult.example", "lookups": 2, "excluded": False, "via_cname": False}]
     assert entry["other"] == [{"domain": "update.vendor.example", "category": "Software", "lookups": 1}]
     assert entry["other_total"] == 1
 
@@ -422,3 +422,20 @@ async def test_shared_domains_unknown_category_400(async_readonly_client: AsyncC
     r = await async_readonly_client.post("/api/ip-exports/preview/domains", json={"category": "Nope"})
 
     assert r.status_code == 400
+
+
+async def test_shared_domains_cname_target_of_own_domain_is_own(async_readonly_client: AsyncClient, db_session):
+    db_session.add(DomainLabel(domain="thumb.adult.example", category="Adult"))
+    db_session.add_all([
+        Query(timestamp=NOW - timedelta(seconds=300), domain="thumb.adult.example", client_ip="192.168.1.20",
+              server="adguard1", answer_ips=["84.17.50.10"], answer_cnames=["123.rsc.cdn.example"]),
+        Query(timestamp=NOW - timedelta(seconds=301), domain="123.rsc.cdn.example", client_ip="192.168.1.20",
+              server="adguard1", answer_ips=["84.17.50.10"]),
+    ])
+    await db_session.commit()
+
+    [entry] = (await _shared(async_readonly_client, prefix24=True))["entries"]
+
+    assert entry["other"] == [] and entry["other_total"] == 0
+    assert {d["domain"]: d.get("via_cname", False) for d in entry["own"]} == {
+        "thumb.adult.example": False, "123.rsc.cdn.example": True}
