@@ -7,19 +7,7 @@ from backend.ingestion import IngestedQuery
 from backend.models import AlertRule
 from backend.notifications import AlertContext, NotificationService, render_template
 from backend.schemas import GeoInfo
-
-
-class _FakeClassifier:
-    def __init__(self, result=None, error=None):
-        self.calls = []
-        self.result = result or {}
-        self.error = error
-
-    async def resolve_categories(self, db, domains):
-        self.calls.append(list(domains))
-        if self.error:
-            raise self.error
-        return self.result
+from backend.tests.classifier_helpers import FakeClassifier
 
 
 def _q(domain, ips=None, countries=None):
@@ -37,14 +25,14 @@ async def _context(queries, rule, fake, dedupe=False):
 
 
 async def test_categories_var_lists_matched_rule_categories():
-    fake = _FakeClassifier({"a.com": "Adult", "b.com": "Streaming"})
+    fake = FakeClassifier({"a.com": "Adult", "b.com": "Streaming"})
     rule = AlertRule(id=1, name="cat", match_categories="Adult,Gambling")
     ctx = await _context([_q("a.com"), _q("b.com")], rule, fake)
     assert ctx.categories == "Adult"
 
 
 async def test_query_line_marks_category():
-    fake = _FakeClassifier({"a.com": "Adult", "b.com": "Streaming"})
+    fake = FakeClassifier({"a.com": "Adult", "b.com": "Streaming"})
     rule = AlertRule(id=1, name="cat", match_categories="adult")
     ctx = await _context([_q("a.com"), _q("b.com")], rule, fake)
     assert ctx.query_list.splitlines() == ["a.com - laptop [Adult]", "b.com - laptop"]
@@ -55,21 +43,21 @@ async def test_category_and_country_suffix_order(monkeypatch):
         def lookup(self, ip):
             return GeoInfo(country="CN") if ip == "1.2.3.4" else None
     monkeypatch.setattr(notifications, "get_geoip", lambda: _Geo())
-    fake = _FakeClassifier({"a.com": "Adult"})
+    fake = FakeClassifier({"a.com": "Adult"})
     rule = AlertRule(id=1, name="cat", match_categories="Adult", match_countries="CN")
     ctx = await _context([_q("a.com", ["1.2.3.4"], ["CN"])], rule, fake)
     assert ctx.query_list == "a.com - laptop [Adult] (CN: 1.2.3.4)"
 
 
 async def test_dedupe_keeps_category():
-    fake = _FakeClassifier({"a.com": "Adult"})
+    fake = FakeClassifier({"a.com": "Adult"})
     rule = AlertRule(id=1, name="cat", match_categories="Adult")
     ctx = await _context([_q("a.com"), _q("a.com")], rule, fake, dedupe=True)
     assert ctx.query_list == "a.com - laptop [Adult]"
 
 
 async def test_no_lookup_for_rule_without_categories():
-    fake = _FakeClassifier({"a.com": "Adult"})
+    fake = FakeClassifier({"a.com": "Adult"})
     rule = AlertRule(id=1, name="kw", domain_pattern="a")
     ctx = await _context([_q("a.com")], rule, fake)
     assert fake.calls == []
@@ -78,7 +66,7 @@ async def test_no_lookup_for_rule_without_categories():
 
 
 async def test_lookup_error_sends_without_categories(caplog):
-    fake = _FakeClassifier(error=RuntimeError("db down"))
+    fake = FakeClassifier(error=RuntimeError("db down"))
     rule = AlertRule(id=1, name="cat", match_categories="Adult")
     ctx = await _context([_q("a.com")], rule, fake)
     assert ctx.categories == ""

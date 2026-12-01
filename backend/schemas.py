@@ -8,11 +8,11 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, ClassVar, Dict, Literal, Optional, List, Tuple, Union, get_args, get_origin
 
-from pydantic import BaseModel, Field as PydanticField, field_validator, model_validator
+from pydantic import BaseModel, Field as PydanticField, ValidationInfo, field_validator, model_validator
 
 from .classification import _DOMAIN_RE
 from .countries import COUNTRY_CODE_PATTERN, COUNTRY_NAMES
-from .utils import require_ip
+from .utils import require_ip, split_csv
 
 
 def _validate_domain_list(domains):
@@ -67,10 +67,8 @@ def _validate_match_categories(value: Optional[str]) -> Optional[str]:
     and the rule must still load.
     """
     names = {}
-    for raw in (value or '').split(','):
-        name = raw.strip()
-        if name:
-            names.setdefault(name.lower(), name)
+    for name in split_csv(value):
+        names.setdefault(name.lower(), name)
     if not names:
         return None
     if len(names) > MAX_RULE_CATEGORIES:
@@ -383,27 +381,20 @@ class AlertRuleUpdate(RejectsExplicitNulls):
     def check_exclude_client_ips(cls, v):
         return _validate_exclude_client_ips(v)
 
-    @field_validator('match_countries', mode='before')
+    @field_validator('match_countries', 'match_categories', mode='before')
     @classmethod
-    def reject_null_match_countries(cls, v):
+    def reject_null_clearable_list(cls, v, info: ValidationInfo):
         # Only an explicit null reaches a field validator (defaults are not validated).
         # Clearing is spelled '', so a client that sends null by mistake is told rather
-        # than silently wiping the rule's country condition.
+        # than silently wiping the rule's condition.
         if v is None:
-            raise ValueError("match_countries cannot be null; send '' to clear it or omit the field")
+            raise ValueError(f"{info.field_name} cannot be null; send '' to clear it or omit the field")
         return v
 
     @field_validator('match_countries')
     @classmethod
     def check_match_countries(cls, v):
         return _validate_match_countries(v)
-
-    @field_validator('match_categories', mode='before')
-    @classmethod
-    def reject_null_match_categories(cls, v):
-        if v is None:
-            raise ValueError("match_categories cannot be null; send '' to clear it or omit the field")
-        return v
 
     @field_validator('match_categories')
     @classmethod

@@ -266,6 +266,8 @@ export default function AlertRules() {
   const staleCategories = knownCategories === null
     ? []
     : selectedCategories.filter((c) => !knownLower.has(c.toLowerCase()));
+  // Without the list, saved names still show so the condition can be seen and removed.
+  const unlistedCategories = knownCategories === null ? selectedCategories : staleCategories;
 
   if (loading && !showForm) {
     return (
@@ -348,14 +350,16 @@ export default function AlertRules() {
                     </button>
                   );
                 })}
-                {staleCategories.map((category) => (
+                {unlistedCategories.map((category) => (
                   <button
                     key={category}
                     type="button"
                     aria-pressed
                     title="Click to remove"
                     onClick={() => setFormData({ ...formData, match_categories: toggleCategory(formData.match_categories, category) })}
-                    className="px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-100 dark:bg-amber-900/30 border-amber-400 text-amber-800 dark:text-amber-300"
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium border ${knownCategories === null
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-amber-100 dark:bg-amber-900/30 border-amber-400 text-amber-800 dark:text-amber-300'}`}
                   >
                     {category} ×
                   </button>

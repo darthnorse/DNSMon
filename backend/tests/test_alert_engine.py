@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.alerts import AlertEngine
 from backend.ingestion import IngestedQuery
 from backend.models import AlertRule, Query
+from backend.tests.classifier_helpers import FakeClassifier
 
 
 def _q(domain="example.com", status="OK", client_ip="192.168.1.10",
@@ -667,39 +668,26 @@ async def test_no_categories_map_fails_closed():
     assert matches == [keyword_rule.id]
 
 
-class _FakeClassifier:
-    def __init__(self, result=None, error=None):
-        self.calls = []
-        self.result = result or {}
-        self.error = error
-
-    async def resolve_categories(self, db, domains):
-        self.calls.append(list(domains))
-        if self.error:
-            raise self.error
-        return self.result
-
-
 async def test_resolve_categories_skipped_without_category_rules():
-    fake = _FakeClassifier({"x.com": "Adult"})
+    fake = FakeClassifier({"x.com": "Adult"})
     e = AlertEngine(fake)
-    got = await e._resolve_categories(None, [_rule(domain_pattern="x")], [_q(domain="x.com")])
+    got = await e._resolve_categories([_rule(domain_pattern="x")], [_q(domain="x.com")])
     assert got == {}
     assert fake.calls == []
 
 
-async def test_resolve_categories_looks_up_batch_domains_once():
-    fake = _FakeClassifier({"x.com": "Adult"})
+async def test_resolve_categories_looks_up_batch_in_one_call():
+    fake = FakeClassifier({"x.com": "Adult"})
     e = AlertEngine(fake)
     got = await e._resolve_categories(
-        None, [_rule(match_categories="Adult")], [_q(domain="x.com"), _q(domain="x.com")])
+        [_rule(match_categories="Adult")], [_q(domain="x.com"), _q(domain="y.com")])
     assert got == {"x.com": "Adult"}
-    assert fake.calls == [["x.com"]]
+    assert fake.calls == [["x.com", "y.com"]]
 
 
 async def test_resolve_categories_error_returns_empty(caplog):
-    e = AlertEngine(_FakeClassifier(error=RuntimeError("db down")))
-    got = await e._resolve_categories(None, [_rule(match_categories="Adult")], [_q(domain="x.com")])
+    e = AlertEngine(FakeClassifier(error=RuntimeError("db down")))
+    got = await e._resolve_categories([_rule(match_categories="Adult")], [_q(domain="x.com")])
     assert got == {}
     assert "db down" in caplog.text
 
@@ -719,3 +707,24 @@ async def test_evaluate_queries_fires_category_rule_from_live_definitions(db_ses
     e = AlertEngine(ClassificationService())
     matches = await e.evaluate_queries([_q(domain="cdn.example.com"), _q(domain="other.test")])
     assert [(q.domain, ids) for q, ids in matches] == [("cdn.example.com", [rule.id])]
+
+
+class _DbFailingClassifier:
+    """Fails inside the database, which aborts the transaction of the session it was given."""
+
+    async def resolve_categories(self, db, domains):
+        from sqlalchemy import text
+        await db.execute(text("SELECT 1/0"))
+
+
+async def test_failed_category_lookup_keeps_keyword_matches_in_recent_scan(db_session):
+    db_session.add_all([
+        AlertRule(name="kw", domain_pattern="needle", match_status="any", enabled=True),
+        AlertRule(name="cat", match_categories="Adult", match_status="any", enabled=True),
+        Query(timestamp=datetime.now(timezone.utc), domain="needle.test", client_ip="10.0.0.1",
+              server="s", status="OK"),
+    ])
+    await db_session.commit()
+
+    matches = await AlertEngine(_DbFailingClassifier()).check_recent_queries(minutes=5)
+    assert [q.domain for q, _ in matches] == ["needle.test"]

@@ -76,3 +76,10 @@ async def test_chunking_resolves_all(db_session, monkeypatch):
     domains = [f"www.{p}" for p in parents]
     got = await ClassificationService().resolve_categories(db_session, domains)
     assert got == {d: 'Adult' for d in domains}
+
+
+async def test_duplicate_domains_resolved_once(db_session):
+    await _define(db_session, ['example.com'], 'Adult')
+    got = await ClassificationService().resolve_categories(
+        db_session, iter(['a.example.com', 'a.example.com']))
+    assert got == {'a.example.com': 'Adult'}

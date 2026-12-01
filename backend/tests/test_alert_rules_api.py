@@ -259,19 +259,25 @@ async def test_match_categories_explicit_null_is_422(async_admin_client):
 
 
 async def _seed_category_defs(db):
-    from backend.models import AppDefinition
-    db.add_all([
-        AppDefinition(slug="a", name="A", category="Adult", source="blocklist", is_category_only=True),
-        AppDefinition(slug="s", name="S", category="Streaming", source="adguard"),
-        AppDefinition(slug="s2", name="S2", category="Streaming", source="v2fly"),
-        AppDefinition(slug="t", name="T", category="Malware", source="qfeeds"),
-        AppDefinition(slug="g", name="G", category="Gambling", source="blocklist", enabled=False),
-        AppDefinition(slug="n", name="N", category=None, source="adguard"),
-    ])
+    from backend.models import AppDefinition, AppDomain
+    defs = [
+        (AppDefinition(slug="a", name="A", category="Adult", source="blocklist", is_category_only=True), False),
+        (AppDefinition(slug="s", name="S", category="Streaming", source="adguard"), False),
+        (AppDefinition(slug="s2", name="S2", category="Streaming", source="v2fly"), False),
+        (AppDefinition(slug="t", name="T", category="Malware", source="qfeeds"), False),
+        (AppDefinition(slug="g", name="G", category="Gambling", source="blocklist", enabled=False), False),
+        (AppDefinition(slug="n", name="N", category=None, source="adguard"), False),
+        (AppDefinition(slug="w", name="W", category="Wildcards", source="adguard"), True),
+    ]
+    for ad, wildcard in defs:
+        db.add(ad)
+        await db.flush()
+        db.add(AppDomain(domain=f"{ad.slug}.example", app_id=ad.id, is_wildcard=wildcard))
+    db.add(AppDefinition(slug="e", name="E", category="Empty", source="adguard"))
     await db.commit()
 
 
-async def test_categories_lists_enabled_non_threat_categories(async_admin_client, db_session):
+async def test_categories_lists_only_categories_the_matcher_can_assign(async_admin_client, db_session):
     await _seed_category_defs(db_session)
     r = await async_admin_client.get("/api/alert-rules/categories")
     assert r.status_code == 200

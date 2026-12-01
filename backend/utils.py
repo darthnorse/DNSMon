@@ -129,6 +129,15 @@ def split_csv(value: Optional[str]) -> list[str]:
     return [item.strip() for item in value.split(',') if item.strip()] if value else []
 
 
+def category_set(value: Optional[str]) -> frozenset[str]:
+    """A rule's match_categories, folded for the case-insensitive comparison in category_in."""
+    return frozenset(c.lower() for c in split_csv(value))
+
+
+def category_in(category: Optional[str], wanted: frozenset[str]) -> bool:
+    return bool(category) and category.lower() in wanted
+
+
 def normalize_ip(value: str) -> Optional[str]:
     """Canonical text of an IP address (so any IPv6 spelling compares equal), or None."""
     try:

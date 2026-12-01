@@ -10,7 +10,7 @@ from sqlalchemy import select as sa_select
 from .database import async_session_maker
 from .geoip import get_geoip
 from .models import AlertRule, NotificationChannel
-from .utils import validate_url_safety, async_validate_url_safety, split_csv
+from .utils import validate_url_safety, async_validate_url_safety, split_csv, category_in, category_set
 
 logger = logging.getLogger(__name__)
 
@@ -451,18 +451,18 @@ class NotificationService:
 
         Looked up again rather than handed over by the alert engine, like the
         country IPs; a failure only drops the tags, never the alert."""
-        wanted = {c.lower() for c in split_csv(rule.match_categories)}
+        wanted = category_set(rule.match_categories)
         if not wanted or not self._classification_service:
             return {}
         try:
             async with async_session_maker() as session:
                 found = await self._classification_service.resolve_categories(
-                    session, list(dict.fromkeys(q.domain for q in queries)))
+                    session, (q.domain for q in queries))
         except Exception as e:
             logger.error(f"Category lookup for alert '{rule.name}' failed; sending without categories: {e}",
                          exc_info=True)
             return {}
-        return {d: c for d, c in found.items() if c.lower() in wanted}
+        return {d: c for d, c in found.items() if category_in(c, wanted)}
 
     def _build_batch_context(self, queries: List, rule: AlertRule,
                              matches_per_query: List[Dict[str, List[str]]],

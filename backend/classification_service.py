@@ -581,16 +581,29 @@ class ClassificationService:
         logger.info(f"Loaded {n} blocklist category definitions")
         return n
 
-    @staticmethod
-    def _matcher_rows_stmt():
+    _MATCHABLE = (AppDefinition.enabled == True, AppDomain.is_wildcard == False,
+                  AppDefinition.source.notin_(THREAT_SOURCES))
+
+    @classmethod
+    def _matcher_rows_stmt(cls):
         return (
             select(AppDomain.domain, AppDefinition.id, AppDefinition.name,
                    AppDefinition.category, AppDefinition.source,
                    AppDefinition.is_category_only)
             .join(AppDefinition, AppDomain.app_id == AppDefinition.id)
-            .where(AppDefinition.enabled == True, AppDomain.is_wildcard == False,
-                   AppDefinition.source.notin_(THREAT_SOURCES))
+            .where(*cls._MATCHABLE)
         )
+
+    @classmethod
+    async def matchable_categories(cls, db: AsyncSession) -> list[str]:
+        """Categories the matcher can assign, including ones not yet seen in traffic."""
+        stmt = (
+            select(AppDefinition.category).distinct()
+            .join(AppDomain, AppDomain.app_id == AppDefinition.id)
+            .where(*cls._MATCHABLE, AppDefinition.category.isnot(None))
+            .order_by(AppDefinition.category)
+        )
+        return list((await db.execute(stmt)).scalars())
 
     @staticmethod
     def _add_matcher_rows(matcher: DomainMatcher, rows) -> None:

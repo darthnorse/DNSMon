@@ -7,11 +7,10 @@ from collections import Counter, OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict
 from sqlalchemy import select, and_
-from sqlalchemy.ext.asyncio import AsyncSession
 from .models import Query, AlertRule, AlertHistory
 from .database import async_session_maker
 from .constants import BLOCKED_STATUSES
-from .utils import split_csv
+from .utils import category_in, category_set, split_csv
 
 # Per rule, not per batch: a broad rule (e.g. status-only, matching every allowed query)
 # must not use up a shared budget and starve narrower rules of the rest of the batch.
@@ -216,7 +215,7 @@ class AlertEngine:
                 'client_hostname': self._compile_patterns(rule.client_hostname_pattern),
                 'exclude_client_ips': self._compile_ip_excludes(rule.exclude_client_ips),
                 'countries': set(split_csv(rule.match_countries)),
-                'categories': frozenset(c.lower() for c in split_csv(rule.match_categories)),
+                'categories': category_set(rule.match_categories),
             }
             self._pattern_cache[rule.id] = cached
 
@@ -282,17 +281,19 @@ class AlertEngine:
                 found[domain] = hit[0]
         return found
 
-    async def _resolve_categories(self, db: Optional[AsyncSession], rules: List[AlertRule],
-                                  queries: List) -> Dict[str, str]:
+    async def _resolve_categories(self, rules: List[AlertRule], queries: List) -> Dict[str, str]:
         """Map domain -> category for this batch, empty when no rule wants it.
 
         Read live for the same reason as _resolve_threats. A failed lookup returns
-        {} so category conditions fail closed while keyword conditions still run."""
+        {} so category conditions fail closed while keyword conditions still run;
+        it gets its own session because a database error aborts the transaction,
+        and check_recent_queries pages on the caller's."""
         if not self._classification_service or not any(r.match_categories for r in rules):
             return {}
         try:
-            return await self._classification_service.resolve_categories(
-                db, list(dict.fromkeys(q.domain for q in queries)))
+            async with async_session_maker() as session:
+                return await self._classification_service.resolve_categories(
+                    session, (q.domain for q in queries))
         except Exception as e:
             logger.error(f"Category lookup failed; category conditions match nothing this batch: {e}",
                          exc_info=True)
@@ -346,8 +347,7 @@ class AlertEngine:
             categories = patterns.get('categories')
             domain_patterns = patterns.get('domain', [])
             if categories or domain_patterns:
-                category_hit = bool(categories) and (
-                    (domain_categories.get(query.domain) or '').lower() in categories)
+                category_hit = category_in(domain_categories.get(query.domain), categories)
                 if not category_hit and not (
                         domain_patterns and self._matches_compiled_patterns(query.domain, domain_patterns)):
                     continue
@@ -493,7 +493,7 @@ class AlertEngine:
                         break  # No more queries
 
                     threat_domains = self._resolve_threats(rules, queries)
-                    domain_categories = await self._resolve_categories(session, rules, queries)
+                    domain_categories = await self._resolve_categories(rules, queries)
                     for query in queries:
                         rule_ids = self._evaluate_query_against_rules(
                             query, rules, cached_patterns, threat_domains, domain_categories)
@@ -542,7 +542,7 @@ class AlertEngine:
                     cached_patterns[rule.id] = await self._get_cached_patterns(rule)
 
                 threat_domains = self._resolve_threats(rules, queries)
-                domain_categories = await self._resolve_categories(session, rules, queries)
+                domain_categories = await self._resolve_categories(rules, queries)
                 matches = []
                 matches_per_rule: Counter = Counter()
                 active_rules = list(rules)

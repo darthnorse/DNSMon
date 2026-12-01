@@ -7,8 +7,8 @@ from sqlalchemy import select
 from typing import List
 
 from ..database import get_db
-from ..constants import THREAT_SOURCES
-from ..models import AlertRule, AppDefinition, User
+from ..classification_service import ClassificationService
+from ..models import AlertRule, User
 from ..schemas import AlertRuleCreate, AlertRuleUpdate, AlertRuleResponse
 from ..auth import get_current_user, require_admin
 from ..service import get_service
@@ -34,14 +34,7 @@ async def get_rule_categories(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user)
 ):
-    """Categories the classifier can assign, including ones not yet seen in traffic."""
-    stmt = (
-        select(AppDefinition.category).distinct()
-        .where(AppDefinition.enabled == True, AppDefinition.category.isnot(None),
-               AppDefinition.source.notin_(THREAT_SOURCES))
-        .order_by(AppDefinition.category)
-    )
-    return list((await db.execute(stmt)).scalars())
+    return await ClassificationService.matchable_categories(db)
 
 
 @router.post("", response_model=AlertRuleResponse)
