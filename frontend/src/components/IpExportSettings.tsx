@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { classifyApi, ipExportApi } from '../utils/api';
 import { getErrorMessage } from '../utils/errors';
-import { copyToClipboard } from '../utils/clipboard';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import IpExportPreviewList from './IpExportPreviewList';
 import ClassifyDomainModal from './ClassifyDomainModal';
-import type { IpExport, IpExportCreate, IpExportPreviewDomains, IpExportPreviewResult, PiholeServer } from '../types';
+import type { DomainLabelInfo, IpExport, IpExportCreate, IpExportPreviewDomains, IpExportPreviewResult, PiholeServer } from '../types';
 
 interface Props {
   servers: PiholeServer[];
@@ -22,7 +22,6 @@ interface FormState {
 }
 
 const PREVIEW_DEBOUNCE_MS = 400;
-const COPIED_FEEDBACK_MS = 2000;
 const LABEL_POLL_MS = 1000;
 const LABEL_POLL_LIMIT = 15;
 
@@ -74,9 +73,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const previewRequestRef = useRef(0);
   const [refreshTick, setRefreshTick] = useState(0);
   const [classifyTarget, setClassifyTarget] = useState<string | null>(null);
-  const [relabelling, setRelabelling] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [relabelling, setRelabelling] = useState(false);
+  const { copiedText, copy } = useCopyFeedback();
 
   const enabledServers = servers.filter((s) => s.enabled);
   const contributing = enabledServers.filter((s) => s.server_type !== 'pihole');
@@ -85,9 +83,6 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
 
   useEffect(() => {
     loadAll();
-    return () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    };
   }, []);
 
   const previewRequest = form && form.category && canPreview && daysInRange(form.days)
@@ -196,10 +191,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
 
   const handleCopy = async (url: string) => {
     try {
-      await copyToClipboard(url);
-      setCopied(true);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+      await copy(url);
     } catch (err: unknown) {
       onError(getErrorMessage(err, 'Failed to copy URL'));
     }
@@ -212,21 +204,21 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
     });
   };
 
-  // Classifying rebuilds domain_labels in the background, so wait for the new label before refreshing,
-  // or the preview would show the domain where it was.
-  const handleClassified = async (domain: string) => {
-    const wanted = form?.category.toLowerCase();
-    setRelabelling(domain);
+  // Classifying rebuilds domain_labels in the background, so wait until the label moves off what it
+  // was when the dialog opened (any save or a removal), or the preview would show the domain where it was.
+  const handleClassified = async (domain: string, before: DomainLabelInfo | null) => {
+    setRelabelling(true);
     try {
       for (let attempt = 0; attempt < LABEL_POLL_LIMIT; attempt++) {
         await sleep(LABEL_POLL_MS);
         const label = await classifyApi.label(domain);
-        if (label.category?.toLowerCase() === wanted) break;
+        if (!before || label.category !== before.category || label.app_name !== before.app_name
+          || label.matched_source !== before.matched_source) break;
       }
     } catch (err: unknown) {
       onError(getErrorMessage(err, 'Could not check the new label'));
     } finally {
-      setRelabelling(null);
+      setRelabelling(false);
       setRefreshTick((tick) => tick + 1);
     }
   };
@@ -245,7 +237,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
 
   const inputClass = 'w-full px-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white';
   const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1';
-  const buttonClass = 'px-3 py-1 text-sm bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white rounded-md font-medium';
+  const buttonBase = 'px-3 py-1 text-sm text-white rounded-md font-medium';
+  const buttonClass = `${buttonBase} bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400`;
   const savedExport = editing && editing !== 'new' ? editing : null;
   const renaming = savedExport !== null && form !== null && toPayload(form).name !== savedExport.name;
   const unsaved = form !== null && (savedExport === null || differsFromSaved(form, savedExport));
@@ -401,10 +394,8 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
               <div className="flex items-center gap-2">
                 <code className="flex-1 break-all text-gray-800 dark:text-gray-200">{exportUrl(savedExport.name)}</code>
                 <button type="button" onClick={() => handleCopy(exportUrl(savedExport.name))} aria-live="polite"
-                  className={copied
-                    ? 'px-3 py-1 text-sm rounded-md font-medium text-white bg-green-600 motion-safe:transition-colors'
-                    : `${buttonClass} motion-safe:transition-colors`}>
-                  {copied ? '✓ Copied' : 'Copy'}
+                  className={`${copiedText === exportUrl(savedExport.name) ? `${buttonBase} bg-green-600` : buttonClass} motion-safe:transition-colors`}>
+                  {copiedText === exportUrl(savedExport.name) ? '✓ Copied' : 'Copy'}
                 </button>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">
@@ -429,9 +420,9 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
                 </p>
                 {preview && (
                   <IpExportPreviewList entries={preview.entries} domains={previewDomains}
-                    checking={checkingDomains || relabelling !== null}
+                    checking={checkingDomains || relabelling}
                     category={form.category} onExclude={excludeDomain}
-                    onClassify={isAdmin ? setClassifyTarget : undefined} />
+                    onClassify={isAdmin && !relabelling ? setClassifyTarget : undefined} />
                 )}
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Private and local addresses are never exported.</p>
               </>
@@ -448,7 +439,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
           domain={classifyTarget}
           initialCategory={form.category}
           onClose={() => setClassifyTarget(null)}
-          onClassified={() => handleClassified(classifyTarget)}
+          onClassified={(before) => handleClassified(classifyTarget, before)}
         />
       )}
     </div>

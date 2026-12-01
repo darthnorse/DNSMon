@@ -11,7 +11,7 @@ interface Props {
   domain: string;
   initialCategory?: string;
   onClose: () => void;
-  onClassified: () => void;
+  onClassified: (before: DomainLabelInfo | null) => void;
 }
 
 export default function ClassifyDomainModal({ domain, initialCategory, onClose, onClassified }: Props) {
@@ -33,7 +33,9 @@ export default function ClassifyDomainModal({ domain, initialCategory, onClose, 
           classifyApi.suggestions(),
         ]);
         setInfo(lbl);
-        setAppName(lbl.app_name ?? '');
+        // With a category handed in, the save should tag this domain only; keeping the label's app name
+        // would move every domain of that app (or shadow a feed app) into the new category.
+        setAppName(initialCategory !== undefined ? '' : (lbl.app_name ?? ''));
         setCategory(initialCategory ?? lbl.category ?? '');
         setAppNameOptions(sug.app_names);
         setCategoryOptions(sug.categories.filter((c) => c && c !== 'Uncategorized'));
@@ -49,7 +51,7 @@ export default function ClassifyDomainModal({ domain, initialCategory, onClose, 
       setError(null);
       setGuardPrompt(null);
       await classifyApi.classify({ domain, app_name: appNameArg, category: categoryArg, scope });
-      onClassified();
+      onClassified(info);
       onClose();
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to classify'));
@@ -79,7 +81,7 @@ export default function ClassifyDomainModal({ domain, initialCategory, onClose, 
       setSaving(true);
       setError(null);
       await classifyApi.remove(domain, scope);
-      onClassified();
+      onClassified(info);
       onClose();
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to remove'));

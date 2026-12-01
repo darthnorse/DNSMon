@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { apiKeyApi } from '../utils/api';
 import { getErrorMessage } from '../utils/errors';
-import { copyToClipboard } from '../utils/clipboard';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import type { ApiKey, ApiKeyCreate, ApiKeyCreateResponse } from '../types';
 
 export default function ApiKeys() {
@@ -18,7 +18,7 @@ export default function ApiKeys() {
   });
 
   const [newKeyData, setNewKeyData] = useState<ApiKeyCreateResponse | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copiedText, copy } = useCopyFeedback();
 
   useEffect(() => {
     loadApiKeys();
@@ -88,9 +88,7 @@ export default function ApiKeys() {
   const handleCopyKey = async () => {
     if (newKeyData?.raw_key) {
       try {
-        await copyToClipboard(newKeyData.raw_key);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        await copy(newKeyData.raw_key);
       } catch {
         setError('Failed to copy to clipboard. Please copy the key manually.');
       }
@@ -159,7 +157,7 @@ export default function ApiKeys() {
                   onClick={handleCopyKey}
                   className="flex-shrink-0 px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm font-medium"
                 >
-                  {copied ? 'Copied!' : 'Copy'}
+                  {copiedText === newKeyData.raw_key ? 'Copied!' : 'Copy'}
                 </button>
               </div>
             </div>
