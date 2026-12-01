@@ -61,11 +61,7 @@ def _window_start(days: int):
 def _text_array(values):
     # One array parameter instead of an expanding IN list, which binds one parameter per value
     # and fails past asyncpg's 32767 limit.
-    return func.any(literal(list(values), ARRAY(Text)))
-
-
-def _exclude_patterns(exclude: list[str]) -> list[str]:
-    return [f'%{escape_sql_like(k.lower())}%' for k in exclude]
+    return literal(list(values), ARRAY(Text))
 
 
 def _is_excluded(domain: str, exclude: list[str]) -> bool:
@@ -82,7 +78,7 @@ async def _collect(db: AsyncSession, category: str, exclude: list[str], prefix24
     # join to domain_labels seq-scans every query in the window.
     category_domains = select(DomainLabel.domain).where(
         func.lower(DomainLabel.category) == func.lower(literal(category))).scalar_subquery()
-    patterns = _exclude_patterns(exclude)
+    patterns = [f'%{escape_sql_like(k.lower())}%' for k in exclude]
     conditions = [
         Query.domain == func.any(func.array(category_domains)),
         Query.timestamp >= since,
@@ -91,7 +87,7 @@ async def _collect(db: AsyncSession, category: str, exclude: list[str], prefix24
     if patterns:
         # NOT LIKE ALL = matches none of the patterns (NOT LIKE ANY would keep a domain missing just one).
         # Postgres rejects ESCAPE with ALL/ANY; backslash is already its default LIKE escape.
-        conditions.append(func.lower(Query.domain).notlike(func.all(literal(patterns, ARRAY(Text)))))
+        conditions.append(func.lower(Query.domain).notlike(func.all(_text_array(patterns))))
     stmt = select(func.unnest(Query.answer_ips)).where(and_(*conditions)).distinct()
 
     networks = {net for value in (await db.execute(stmt)).scalars()
@@ -143,7 +139,7 @@ async def describe_entries(db: AsyncSession, category: str, exclude: list[str], 
     if domains:
         is_own = func.lower(DomainLabel.category) == func.lower(literal(category))
         stmt = select(DomainLabel.domain, DomainLabel.category, is_own).where(
-            DomainLabel.domain == _text_array(domains))
+            DomainLabel.domain == func.any(_text_array(domains)))
         labels = {d: (cat, bool(own)) for d, cat, own in (await db.execute(stmt)).all()}
 
     own_domains = {d for d, (_, own) in labels.items() if own}
@@ -153,7 +149,7 @@ async def describe_entries(db: AsyncSession, category: str, exclude: list[str], 
     aliases = [d for d in own_domains if not _is_excluded(d, exclude)]
     if aliases:
         stmt = (select(Query.answer_cnames, Query.answer_ips).distinct()
-                .where(Query.domain == _text_array(aliases), Query.answer_cnames.isnot(None),
+                .where(Query.domain == func.any(_text_array(aliases)), Query.answer_cnames.isnot(None),
                        Query.answer_ips.isnot(None), Query.timestamp >= since))
         for cnames, answers in (await db.execute(stmt)).all():
             hit = _entries_hit(answers, prefix24) & counts.keys()

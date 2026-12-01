@@ -45,7 +45,7 @@ export default function IpExportPreviewList({ entries, domains, checking, catego
   };
 
   const badge = (entryStatus: EntryStatus, info: IpExportEntryDomains | undefined) => {
-    if (!info || entryStatus === 'unchecked') return null;
+    if (!info) return null;
     if (entryStatus === 'shared') {
       return (
         <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 whitespace-nowrap">

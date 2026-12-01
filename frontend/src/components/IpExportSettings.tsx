@@ -85,18 +85,16 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   useEffect(() => {
     const requestId = ++previewRequestRef.current;
     setPreviewDomains(null);
+    setCheckingDomains(false);
     if (!previewRequest) {
       setPreview(null);
-      setPreviewDomains(null);
       setPreviewLoading(false);
-      setCheckingDomains(false);
       return;
     }
-    const request = previewRequest;
     const timer = setTimeout(async () => {
       try {
         setPreviewLoading(true);
-        const result = await ipExportApi.preview(request);
+        const result = await ipExportApi.preview(previewRequest);
         if (requestId !== previewRequestRef.current) return;
         setPreview(result);
         onError(null);
@@ -108,7 +106,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
       }
       try {
         setCheckingDomains(true);
-        const domains = await ipExportApi.previewDomains(request);
+        const domains = await ipExportApi.previewDomains(previewRequest);
         if (requestId === previewRequestRef.current) setPreviewDomains(domains);
       } catch (err: unknown) {
         if (requestId === previewRequestRef.current) onError(getErrorMessage(err, 'Could not check shared ranges'));
@@ -135,8 +133,6 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
 
   const openExport = (target: IpExport | 'new') => {
     setEditing(target);
-    setPreview(null);
-    setPreviewDomains(null);
     setForm(target === 'new'
       ? { name: '', category: categories[0] ?? '', excludeText: '', prefix24: false, days: DEFAULT_DAYS }
       : fromExport(target));
@@ -196,8 +192,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const excludeDomain = (domain: string) => {
     setForm((prev) => {
       if (!prev) return prev;
-      const keywords = parseExclude(prev.excludeText);
-      return { ...prev, excludeText: Array.from(new Set([...keywords, domain.toLowerCase()])).join(', ') };
+      return { ...prev, excludeText: parseExclude(`${prev.excludeText},${domain}`).join(', ') };
     });
   };
 
