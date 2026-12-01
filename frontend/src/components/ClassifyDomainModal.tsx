@@ -9,11 +9,12 @@ import { sourceLabel } from '../utils/labels';
 
 interface Props {
   domain: string;
+  initialCategory?: string;
   onClose: () => void;
   onClassified: () => void;
 }
 
-export default function ClassifyDomainModal({ domain, onClose, onClassified }: Props) {
+export default function ClassifyDomainModal({ domain, initialCategory, onClose, onClassified }: Props) {
   const [info, setInfo] = useState<DomainLabelInfo | null>(null);
   const [appName, setAppName] = useState('');
   const [category, setCategory] = useState('');
@@ -33,14 +34,14 @@ export default function ClassifyDomainModal({ domain, onClose, onClassified }: P
         ]);
         setInfo(lbl);
         setAppName(lbl.app_name ?? '');
-        setCategory(lbl.category ?? '');
+        setCategory(initialCategory ?? lbl.category ?? '');
         setAppNameOptions(sug.app_names);
         setCategoryOptions(sug.categories.filter((c) => c && c !== 'Uncategorized'));
       } catch (err: unknown) {
         setError(getErrorMessage(err, 'Failed to load domain info'));
       }
     })();
-  }, [domain]);
+  }, [domain, initialCategory]);
 
   const doClassify = async (appNameArg?: string, categoryArg?: string) => {
     try {

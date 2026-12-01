@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { ipExportApi } from '../utils/api';
+import { classifyApi, ipExportApi } from '../utils/api';
 import { getErrorMessage } from '../utils/errors';
 import { copyToClipboard } from '../utils/clipboard';
 import IpExportPreviewList from './IpExportPreviewList';
+import ClassifyDomainModal from './ClassifyDomainModal';
 import type { IpExport, IpExportCreate, IpExportPreviewDomains, IpExportPreviewResult, PiholeServer } from '../types';
 
 interface Props {
@@ -21,6 +22,11 @@ interface FormState {
 }
 
 const PREVIEW_DEBOUNCE_MS = 400;
+const COPIED_FEEDBACK_MS = 2000;
+const LABEL_POLL_MS = 1000;
+const LABEL_POLL_LIMIT = 15;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const DEFAULT_DAYS = 30;
 
 const parseExclude = (text: string): string[] => {
@@ -66,6 +72,11 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const [previewDomains, setPreviewDomains] = useState<IpExportPreviewDomains | null>(null);
   const [checkingDomains, setCheckingDomains] = useState(false);
   const previewRequestRef = useRef(0);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [classifyTarget, setClassifyTarget] = useState<string | null>(null);
+  const [relabelling, setRelabelling] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const enabledServers = servers.filter((s) => s.enabled);
   const contributing = enabledServers.filter((s) => s.server_type !== 'pihole');
@@ -74,6 +85,9 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
 
   useEffect(() => {
     loadAll();
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
   }, []);
 
   const previewRequest = form && form.category && canPreview && daysInRange(form.days)
@@ -115,7 +129,7 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
       }
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [previewKey]);
+  }, [previewKey, refreshTick]);
 
   const loadAll = async () => {
     try {
@@ -183,7 +197,9 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
   const handleCopy = async (url: string) => {
     try {
       await copyToClipboard(url);
-      onSuccess('URL copied');
+      setCopied(true);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
     } catch (err: unknown) {
       onError(getErrorMessage(err, 'Failed to copy URL'));
     }
@@ -194,6 +210,25 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
       if (!prev) return prev;
       return { ...prev, excludeText: parseExclude(`${prev.excludeText},${domain}`).join(', ') };
     });
+  };
+
+  // Classifying rebuilds domain_labels in the background, so wait for the new label before refreshing,
+  // or the preview would show the domain where it was.
+  const handleClassified = async (domain: string) => {
+    const wanted = form?.category.toLowerCase();
+    setRelabelling(domain);
+    try {
+      for (let attempt = 0; attempt < LABEL_POLL_LIMIT; attempt++) {
+        await sleep(LABEL_POLL_MS);
+        const label = await classifyApi.label(domain);
+        if (label.category?.toLowerCase() === wanted) break;
+      }
+    } catch (err: unknown) {
+      onError(getErrorMessage(err, 'Could not check the new label'));
+    } finally {
+      setRelabelling(null);
+      setRefreshTick((tick) => tick + 1);
+    }
   };
 
   const updateForm = (patch: Partial<FormState>) => {
@@ -365,8 +400,11 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
               <p className="font-medium text-gray-900 dark:text-white">Firewall URL</p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 break-all text-gray-800 dark:text-gray-200">{exportUrl(savedExport.name)}</code>
-                <button type="button" onClick={() => handleCopy(exportUrl(savedExport.name))} className={buttonClass}>
-                  Copy
+                <button type="button" onClick={() => handleCopy(exportUrl(savedExport.name))} aria-live="polite"
+                  className={copied
+                    ? 'px-3 py-1 text-sm rounded-md font-medium text-white bg-green-600 motion-safe:transition-colors'
+                    : `${buttonClass} motion-safe:transition-colors`}>
+                  {copied ? '✓ Copied' : 'Copy'}
                 </button>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400">
@@ -390,8 +428,10 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
                   )}
                 </p>
                 {preview && (
-                  <IpExportPreviewList entries={preview.entries} domains={previewDomains} checking={checkingDomains}
-                    category={form.category} onExclude={excludeDomain} />
+                  <IpExportPreviewList entries={preview.entries} domains={previewDomains}
+                    checking={checkingDomains || relabelling !== null}
+                    category={form.category} onExclude={excludeDomain}
+                    onClassify={isAdmin ? setClassifyTarget : undefined} />
                 )}
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Private and local addresses are never exported.</p>
               </>
@@ -402,6 +442,14 @@ export default function IpExportSettings({ servers, isAdmin, onError, onSuccess 
             )}
           </div>
         </form>
+      )}
+      {classifyTarget && form && (
+        <ClassifyDomainModal
+          domain={classifyTarget}
+          initialCategory={form.category}
+          onClose={() => setClassifyTarget(null)}
+          onClassified={() => handleClassified(classifyTarget)}
+        />
       )}
     </div>
   );

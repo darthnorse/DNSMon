@@ -7,6 +7,7 @@ interface Props {
   checking: boolean;
   category: string;
   onExclude: (domain: string) => void;
+  onClassify?: (domain: string) => void;
 }
 
 type SortOrder = 'shared' | 'ip';
@@ -21,7 +22,7 @@ const statusOf = (entry: string, info: IpExportEntryDomains | undefined): EntryS
 
 const MARK: Record<EntryStatus, string> = { shared: '⚠', own: '✓', exact: '', unchecked: '' };
 
-export default function IpExportPreviewList({ entries, domains, checking, category, onExclude }: Props) {
+export default function IpExportPreviewList({ entries, domains, checking, category, onExclude, onClassify }: Props) {
   const [sortOrder, setSortOrder] = useState<SortOrder>('shared');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -125,10 +126,16 @@ export default function IpExportPreviewList({ entries, domains, checking, catego
                     <p className="text-xs text-gray-500 dark:text-gray-400">None seen in this window.</p>
                   )}
                   {info.other.map((d) => (
-                    <div key={d.domain} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_6rem_8rem] items-center gap-2">
+                    <div key={d.domain} className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_6rem_8rem_5rem] items-center gap-2">
                       <span className="font-mono text-xs truncate text-gray-800 dark:text-gray-200" title={d.domain}>{d.domain}</span>
                       <span className="hidden sm:block text-xs text-right text-gray-500 dark:text-gray-400 tabular-nums">{d.lookups} lookups</span>
                       <span className="justify-self-end text-xs text-gray-500 dark:text-gray-400 truncate">{d.category ?? 'Uncategorized'}</span>
+                      {onClassify ? (
+                        <button type="button" onClick={() => onClassify(d.domain)}
+                          className="justify-self-end px-2 py-0.5 text-xs rounded border border-gray-400 text-gray-700 dark:border-gray-500 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
+                          Classify
+                        </button>
+                      ) : <span />}
                     </div>
                   ))}
                   {info.other_total > info.other.length && (
