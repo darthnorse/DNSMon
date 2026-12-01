@@ -48,6 +48,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
   const navButtonRef = useRef<HTMLButtonElement>(null);
   const blockingButtonRef = useRef<HTMLButtonElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
+  const navOpenedByKeyboard = useRef(false);
   const menuRefs: Record<Menu, { container: RefObject<HTMLElement | null>; panel: RefObject<HTMLElement | null>; trigger: RefObject<HTMLButtonElement | null> }> = {
     nav: { container: navRef, panel: navPanelRef, trigger: navButtonRef },
     blocking: { container: dropdownRef, panel: dropdownRef, trigger: blockingButtonRef },
@@ -75,6 +76,10 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
   useEffect(() => {
     if (!openMenu) return;
     const { container, panel, trigger } = menuRefs[openMenu];
+    if (navOpenedByKeyboard.current) {
+      panel.current?.querySelector('a')?.focus();
+      navOpenedByKeyboard.current = false;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
@@ -191,7 +196,10 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
           <div className="flex items-center min-w-0 flex-1">
             <button
               ref={navButtonRef}
-              onClick={() => toggleMenu('nav')}
+              onClick={(event) => {
+                navOpenedByKeyboard.current = event.detail === 0;
+                toggleMenu('nav');
+              }}
               className="lg:hidden flex-shrink-0 -ml-2 mr-1 p-2 rounded-md text-gray-300 hover:bg-gray-700 dark:hover:bg-gray-600 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
               aria-label={navMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={navMenuOpen}
