@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { APP_VERSION, GITHUB_REPO } from '../version';
+import CloseIcon from './CloseIcon';
 
 function isNewerVersion(latest: string, current: string): boolean {
   const parse = (v: string) => v.split(/[.-]/).map(s => parseInt(s, 10) || 0);
@@ -89,9 +90,7 @@ export default function UpdateBanner() {
         className="ml-1 hover:bg-blue-700 rounded p-0.5 leading-none"
         aria-label="Dismiss"
       >
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-        </svg>
+        <CloseIcon className="w-4 h-4" />
       </button>
     </div>
   );

@@ -7,6 +7,7 @@ import ClassifyDomainModal from '../components/ClassifyDomainModal';
 import ClientDetailLink from '../components/ClientDetailLink';
 import ContextLink from '../components/ContextLink';
 import StatusBadge from '../components/StatusBadge';
+import CloseIcon from '../components/CloseIcon';
 import { isBlockedStatus, queryRowClass } from '../utils/queryStatus';
 import type { Stats, Query, ThreatSummary } from '../types';
 import { format } from 'date-fns';
@@ -302,9 +303,7 @@ export default function Dashboard() {
                     aria-label="Clear search"
                     className="absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-md"
                   >
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+                    <CloseIcon className="h-4 w-4" />
                   </button>
                 )}
               </div>
@@ -409,9 +408,7 @@ export default function Dashboard() {
                         {actionLoading === `blacklist-${query.domain}` ? (
                           <Spinner className="h-4 w-4" />
                         ) : (
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                          </svg>
+                          <CloseIcon className="w-4 h-4" />
                         )}
                       </button>
                       <ContextLink queryId={query.id} />
@@ -518,9 +515,7 @@ export default function Dashboard() {
                               {actionLoading === `blacklist-${query.domain}` ? (
                                 <Spinner className="h-3 w-3" />
                               ) : (
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                </svg>
+                                <CloseIcon className="w-3 h-3" />
                               )}
                             </button>
                             <ContextLink queryId={query.id} />

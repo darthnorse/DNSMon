@@ -14,6 +14,7 @@ import { insightsApi } from '../utils/api';
 import type { AppUsage, CategoryUsage, DomainUsage } from '../types';
 import ThreatBadge from '../components/ThreatBadge';
 import ClassifyDomainModal from '../components/ClassifyDomainModal';
+import CloseIcon from '../components/CloseIcon';
 
 const COLORS = [
   '#3B82F6', '#EF4444', '#10B981', '#F59E0B',
@@ -244,9 +245,7 @@ export default function Insights() {
                     onClick={() => setSelectedApp(null)}
                     className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 flex items-center gap-1"
                   >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+                    <CloseIcon className="w-4 h-4" />
                     Close
                   </button>
                 </div>
