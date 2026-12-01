@@ -51,6 +51,7 @@ async def get_template_variables(_: User = Depends(get_current_user)):
             {"name": "{status}", "description": "First query status", "example": "Blocked"},
             {"name": "{countries}", "description": "Matched countries (rules with a country condition)", "example": "CN, RU"},
             {"name": "{answer_ips}", "description": "Answer IPs in the matched countries", "example": "1.2.3.4, 5.6.7.8"},
+            {"name": "{categories}", "description": "Matched categories (rules with a category condition)", "example": "Adult"},
         ],
         "default_template": DEFAULT_TEMPLATE,
     }
@@ -255,6 +256,7 @@ async def test_channel(
         clients="test-device.local, 192.168.1.50",
         countries="CN",
         answer_ips="1.2.3.4",
+        categories="Adult",
     )
 
     sender = SENDERS.get(channel.channel_type)

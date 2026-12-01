@@ -36,7 +36,7 @@ class DNSMonService:
         self.ingestion_service = QueryIngestionService()
         self.classification_service = ClassificationService()
         self.alert_engine = AlertEngine(self.classification_service)
-        self.notification_service = NotificationService()
+        self.notification_service = NotificationService(self.classification_service)
         self.sync_service = PiholeSyncService()
         self._started = False
         self._initial_ingestion_task = None

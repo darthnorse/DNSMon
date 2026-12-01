@@ -48,6 +48,7 @@ class AlertContext:
     clients: str = ""  # Comma-separated list of clients (IP or hostname)
     countries: str = ""  # Comma-separated matched country codes (match_countries rules)
     answer_ips: str = ""  # Comma-separated answer IPs in the matched countries
+    categories: str = ""  # Comma-separated matched categories (match_categories rules)
 
 
 class NotificationSender(ABC):
@@ -322,6 +323,7 @@ def render_template(template: Optional[str], context: AlertContext) -> str:
         '{clients}': context.clients or context.client_ip or '',
         '{countries}': context.countries,
         '{answer_ips}': context.answer_ips,
+        '{categories}': context.categories,
     }
 
     message = template
@@ -341,6 +343,10 @@ def truncate_message(message: str, channel_type: str) -> str:
 
 class NotificationService:
     """Service for sending notifications to all enabled channels"""
+
+    def __init__(self, classification_service=None):
+        # Injected, not imported, for the same reason as in AlertEngine.
+        self._classification_service = classification_service
 
     @staticmethod
     def _update_channel_status(channel: NotificationChannel, success: bool, error: Optional[str]) -> None:
@@ -435,12 +441,33 @@ class NotificationService:
         return f" ({'; '.join(parts)})" if parts else ""
 
     @classmethod
-    def _query_line(cls, domain: str, client: str, matches: Dict[str, List[str]]) -> str:
-        return f"{domain} - {client}{cls._country_suffix(matches)}"
+    def _query_line(cls, domain: str, client: str, matches: Dict[str, List[str]],
+                    category: Optional[str] = None) -> str:
+        tag = f" [{category}]" if category else ""
+        return f"{domain} - {client}{tag}{cls._country_suffix(matches)}"
+
+    async def _rule_categories(self, queries: List, rule: AlertRule) -> Dict[str, str]:
+        """domain -> category for the batch, limited to the rule's categories.
+
+        Looked up again rather than handed over by the alert engine, like the
+        country IPs; a failure only drops the tags, never the alert."""
+        wanted = {c.lower() for c in split_csv(rule.match_categories)}
+        if not wanted or not self._classification_service:
+            return {}
+        try:
+            async with async_session_maker() as session:
+                found = await self._classification_service.resolve_categories(
+                    session, list(dict.fromkeys(q.domain for q in queries)))
+        except Exception as e:
+            logger.error(f"Category lookup for alert '{rule.name}' failed; sending without categories: {e}",
+                         exc_info=True)
+            return {}
+        return {d: c for d, c in found.items() if c.lower() in wanted}
 
     def _build_batch_context(self, queries: List, rule: AlertRule,
                              matches_per_query: List[Dict[str, List[str]]],
-                             dedupe: bool = False) -> AlertContext:
+                             dedupe: bool = False,
+                             categories: Optional[Dict[str, str]] = None) -> AlertContext:
         """Build alert context from a batch of queries.
 
         Args:
@@ -448,7 +475,9 @@ class NotificationService:
             rule: The alert rule that matched
             matches_per_query: Country matches aligned with queries
             dedupe: If True, only include unique domain-client pairs. If False, include all.
+            categories: domain -> matched category, from _rule_categories
         """
+        categories = categories or {}
         first_query = queries[0]
         matched_countries = dict.fromkeys(code for m in matches_per_query for code in m)
         matched_ips = dict.fromkeys(ip for m in matches_per_query for ips in m.values() for ip in ips)
@@ -473,7 +502,7 @@ class NotificationService:
                 if client_display and client_display not in seen_clients:
                     seen_clients.add(client_display)
                     clients.append(client_display)
-            query_lines = [self._query_line(domain, client, merged)
+            query_lines = [self._query_line(domain, client, merged, categories.get(domain))
                            for (domain, client), merged in pair_matches.items()]
         else:
             # Include all queries (with duplicates)
@@ -482,7 +511,7 @@ class NotificationService:
             clients = []
             for q, matches in zip(queries, matches_per_query):
                 client_display = q.client_hostname or q.client_ip
-                query_lines.append(self._query_line(q.domain, client_display, matches))
+                query_lines.append(self._query_line(q.domain, client_display, matches, categories.get(q.domain)))
                 if q.domain:
                     domains.append(q.domain)
                 clients.append(client_display)
@@ -502,6 +531,7 @@ class NotificationService:
             clients=", ".join(clients),
             countries=", ".join(matched_countries),
             answer_ips=", ".join(matched_ips),
+            categories=", ".join(dict.fromkeys(categories[q.domain] for q in queries if q.domain in categories)),
         )
 
     async def send_batch_alert(self, queries: List, rule: AlertRule) -> Dict[int, bool]:
@@ -511,10 +541,12 @@ class NotificationService:
 
         # Built per channel on the event loop, so the database lookups are done only once.
         matches_per_query = self._matches_per_query(queries, rule)
+        categories = await self._rule_categories(queries, rule)
 
         def build_context(channel: NotificationChannel) -> AlertContext:
             dedupe = channel.config.get('dedupe_domains', False) if channel.config else False
-            return self._build_batch_context(queries, rule, matches_per_query, dedupe=dedupe)
+            return self._build_batch_context(queries, rule, matches_per_query, dedupe=dedupe,
+                                             categories=categories)
 
         return await self._send_to_all_channels(build_context, f"batch alert ({len(queries)} queries)")
 
