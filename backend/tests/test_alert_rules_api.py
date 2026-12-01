@@ -236,3 +236,61 @@ async def test_match_countries_explicit_null_is_422_and_bad_code_is_422(async_ad
 async def test_match_countries_defaults_to_none(async_admin_client):
     r = await async_admin_client.post("/api/alert-rules", json={"name": "plain"})
     assert r.json()["match_countries"] is None
+
+
+async def test_match_categories_round_trips_and_clears(async_admin_client):
+    r = await async_admin_client.post("/api/alert-rules",
+                                      json={"name": "cat", "match_categories": "Adult, Gambling"})
+    assert r.status_code == 200
+    rule_id = r.json()["id"]
+    assert r.json()["match_categories"] == "Adult,Gambling"
+    listed = await async_admin_client.get("/api/alert-rules")
+    assert next(x for x in listed.json() if x["id"] == rule_id)["match_categories"] == "Adult,Gambling"
+
+    r = await async_admin_client.put(f"/api/alert-rules/{rule_id}", json={"match_categories": ""})
+    assert r.status_code == 200
+    assert r.json()["match_categories"] is None
+
+
+async def test_match_categories_explicit_null_is_422(async_admin_client):
+    r = await async_admin_client.post("/api/alert-rules", json={"name": "cat2", "match_categories": "Adult"})
+    r = await async_admin_client.put(f"/api/alert-rules/{r.json()['id']}", json={"match_categories": None})
+    assert r.status_code == 422
+
+
+async def _seed_category_defs(db):
+    from backend.models import AppDefinition
+    db.add_all([
+        AppDefinition(slug="a", name="A", category="Adult", source="blocklist", is_category_only=True),
+        AppDefinition(slug="s", name="S", category="Streaming", source="adguard"),
+        AppDefinition(slug="s2", name="S2", category="Streaming", source="v2fly"),
+        AppDefinition(slug="t", name="T", category="Malware", source="qfeeds"),
+        AppDefinition(slug="g", name="G", category="Gambling", source="blocklist", enabled=False),
+        AppDefinition(slug="n", name="N", category=None, source="adguard"),
+    ])
+    await db.commit()
+
+
+async def test_categories_lists_enabled_non_threat_categories(async_admin_client, db_session):
+    await _seed_category_defs(db_session)
+    r = await async_admin_client.get("/api/alert-rules/categories")
+    assert r.status_code == 200
+    assert r.json() == ["Adult", "Streaming"]
+
+
+async def test_readonly_user_can_list_categories(async_readonly_client, db_session):
+    await _seed_category_defs(db_session)
+    r = await async_readonly_client.get("/api/alert-rules/categories")
+    assert r.status_code == 200
+    assert r.json() == ["Adult", "Streaming"]
+
+
+async def test_readonly_user_cannot_create_category_rule(async_readonly_client):
+    r = await async_readonly_client.post("/api/alert-rules",
+                                         json={"name": "c", "match_categories": "Adult"})
+    assert r.status_code == 403
+
+
+async def test_anonymous_categories_returns_401(async_client):
+    r = await async_client.get("/api/alert-rules/categories")
+    assert r.status_code == 401

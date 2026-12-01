@@ -79,7 +79,8 @@ def _base_response_kwargs(**overrides):
         id=1, name="x", description=None, domain_pattern=None,
         client_ip_pattern=None, client_hostname_pattern=None,
         exclude_domains=None, exclude_client_ips=None, cooldown_minutes=5,
-        match_status="any", match_threat=False, match_countries=None, enabled=True,
+        match_status="any", match_threat=False, match_countries=None, match_categories=None,
+        enabled=True,
         created_at=datetime(2026, 5, 17, 12, 0, 0, tzinfo=timezone.utc),
         updated_at=datetime(2026, 5, 17, 12, 0, 0, tzinfo=timezone.utc),
     )
@@ -227,3 +228,39 @@ def test_match_countries_blank_becomes_none_on_create_and_update():
 def test_update_rejects_explicit_null_match_countries():
     with pytest.raises(ValidationError, match="match_countries"):
         AlertRuleUpdate.model_validate({"match_countries": None})
+
+
+def test_match_categories_trims_and_dedupes_case_insensitively():
+    m = AlertRuleCreate(name="x", match_categories=" Adult , gambling,adult ")
+    assert m.match_categories == "Adult,gambling"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", " , ,"])
+def test_match_categories_blank_clears(blank):
+    assert AlertRuleCreate(name="x", match_categories=blank).match_categories is None
+
+
+def test_match_categories_accepts_names_with_spaces_and_slashes():
+    m = AlertRuleCreate(name="x", match_categories="Cloud / Hosting")
+    assert m.match_categories == "Cloud / Hosting"
+
+
+def test_match_categories_rejects_name_longer_than_category_column():
+    with pytest.raises(ValidationError, match="match_categories"):
+        AlertRuleCreate(name="x", match_categories="a" * 51)
+
+
+def test_match_categories_rejects_more_than_twenty():
+    with pytest.raises(ValidationError, match="match_categories"):
+        AlertRuleCreate(name="x", match_categories=",".join(f"c{i}" for i in range(21)))
+
+
+def test_update_rejects_null_match_categories():
+    with pytest.raises(ValidationError, match="match_categories cannot be null"):
+        AlertRuleUpdate.model_validate({"match_categories": None})
+
+
+def test_update_empty_match_categories_clears():
+    u = AlertRuleUpdate.model_validate({"match_categories": ""})
+    assert "match_categories" in u.model_fields_set
+    assert u.match_categories is None

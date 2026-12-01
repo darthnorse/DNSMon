@@ -136,6 +136,9 @@ class AlertRule(Base):
     match_threat = Column(Boolean, nullable=False, default=False)
     # Comma-separated ISO 3166-1 alpha-2 codes; NULL means no country condition.
     match_countries = Column(Text, nullable=True)
+    # Comma-separated category names; NULL means no category condition. Either a
+    # category or a domain_pattern keyword satisfies the domain condition.
+    match_categories = Column(Text, nullable=True)
 
     enabled = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
@@ -155,6 +158,7 @@ class AlertRule(Base):
             'match_status': self.match_status,
             'match_threat': self.match_threat,
             'match_countries': self.match_countries,
+            'match_categories': self.match_categories,
             'enabled': self.enabled,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,

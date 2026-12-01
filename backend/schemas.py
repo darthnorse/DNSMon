@@ -56,6 +56,32 @@ def _validate_match_countries(value: Optional[str]) -> Optional[str]:
     return ','.join(dict.fromkeys(codes))
 
 
+MAX_RULE_CATEGORIES = 20
+MAX_CATEGORY_NAME_LENGTH = 50  # AppDefinition.category is String(50)
+
+
+def _validate_match_categories(value: Optional[str]) -> Optional[str]:
+    """Trimmed names, de-duplicated case-insensitively in first-seen order; blank clears.
+
+    Names are not checked against the known categories: a feed can drop one later
+    and the rule must still load.
+    """
+    names = {}
+    for raw in (value or '').split(','):
+        name = raw.strip()
+        if name:
+            names.setdefault(name.lower(), name)
+    if not names:
+        return None
+    if len(names) > MAX_RULE_CATEGORIES:
+        raise ValueError(f"match_categories allows at most {MAX_RULE_CATEGORIES} categories")
+    for name in names.values():
+        if len(name) > MAX_CATEGORY_NAME_LENGTH:
+            raise ValueError(f"category name in match_categories is longer than "
+                             f"{MAX_CATEGORY_NAME_LENGTH} characters: {name[:20]!r}...")
+    return ','.join(names.values())
+
+
 def _validate_exclude_client_ips(value: Optional[str]) -> Optional[str]:
     """Reject exclude entries that would silently never match.
 
@@ -296,6 +322,7 @@ class AlertRuleCreate(BaseModel):
     match_status: MatchStatus = 'any'
     match_threat: bool = False
     match_countries: Optional[str] = PydanticField(default=None, max_length=500)
+    match_categories: Optional[str] = PydanticField(default=None, max_length=1100)
     enabled: bool = True
 
     @field_validator('exclude_client_ips')
@@ -307,6 +334,11 @@ class AlertRuleCreate(BaseModel):
     @classmethod
     def check_match_countries(cls, v):
         return _validate_match_countries(v)
+
+    @field_validator('match_categories')
+    @classmethod
+    def check_match_categories(cls, v):
+        return _validate_match_categories(v)
 
 
 class RejectsExplicitNulls(BaseModel):
@@ -343,6 +375,7 @@ class AlertRuleUpdate(RejectsExplicitNulls):
     match_status: Optional[MatchStatus] = None
     match_threat: Optional[bool] = None
     match_countries: Optional[str] = PydanticField(default=None, max_length=500)
+    match_categories: Optional[str] = PydanticField(default=None, max_length=1100)
     enabled: Optional[bool] = None
 
     @field_validator('exclude_client_ips')
@@ -365,6 +398,18 @@ class AlertRuleUpdate(RejectsExplicitNulls):
     def check_match_countries(cls, v):
         return _validate_match_countries(v)
 
+    @field_validator('match_categories', mode='before')
+    @classmethod
+    def reject_null_match_categories(cls, v):
+        if v is None:
+            raise ValueError("match_categories cannot be null; send '' to clear it or omit the field")
+        return v
+
+    @field_validator('match_categories')
+    @classmethod
+    def check_match_categories(cls, v):
+        return _validate_match_categories(v)
+
 
 class AlertRuleResponse(BaseModel):
     id: int
@@ -379,6 +424,7 @@ class AlertRuleResponse(BaseModel):
     match_status: MatchStatus
     match_threat: bool
     match_countries: Optional[str]
+    match_categories: Optional[str] = None
     enabled: bool
     created_at: datetime
     updated_at: datetime
