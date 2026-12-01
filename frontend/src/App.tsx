@@ -140,7 +140,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
       setBlockingLoading(true);
       await blockingApi.setAllBlocking({ enabled: false, duration_minutes: selectedDuration });
       await loadBlockingStatus();
-      setOpenMenu(null);
+      closeBlockingMenu();
     } catch (err) {
       console.error('Failed to disable blocking:', err);
     } finally {
@@ -153,7 +153,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
       setBlockingLoading(true);
       await blockingApi.setAllBlocking({ enabled: true });
       await loadBlockingStatus();
-      setOpenMenu(null);
+      closeBlockingMenu();
     } catch (err) {
       console.error('Failed to enable blocking:', err);
     } finally {
@@ -173,6 +173,7 @@ function Navigation({ darkMode, toggleDarkMode }: { darkMode: boolean; toggleDar
   };
   const statusColors = getStatusColor();
 
+  const closeBlockingMenu = () => setOpenMenu(current => (current === 'blocking' ? null : current));
   const toggleMenu = (menu: Menu) => setOpenMenu(current => (current === menu ? null : menu));
   const navMenuOpen = openMenu === 'nav';
   const dropdownOpen = openMenu === 'blocking';
