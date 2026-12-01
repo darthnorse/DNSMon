@@ -25,6 +25,7 @@ export default function Dashboard() {
   const [threats, setThreats] = useState<ThreatSummary | null>(null);
   const [queries, setQueries] = useState<Query[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [hideSystemQueries, setHideSystemQueries] = useState(() => {
     const stored = localStorage.getItem('dashboard_hideSystemQueries');
     return stored !== null ? stored === 'true' : true;
@@ -131,6 +132,12 @@ export default function Dashboard() {
       return () => clearTimeout(timer);
     }
   }, [successMessage]);
+
+  const clearSearch = () => {
+    setSearchTerm('');
+    setCurrentPage(1);
+    searchInputRef.current?.focus();
+  };
 
   const handleWhitelist = async (domain: string) => {
     try {
@@ -279,13 +286,28 @@ export default function Dashboard() {
         <div className="px-4 py-5 sm:p-6">
           <div className="mb-4">
             <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="Search domain, IP, or hostname..."
-                value={searchTerm}
-                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-                className="flex-1 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Search domain, IP, or hostname..."
+                  value={searchTerm}
+                  onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                  className="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md pl-3 pr-9 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={clearSearch}
+                    aria-label="Clear search"
+                    className="absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-md"
+                  >
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                )}
+              </div>
               <select
                 value={pageSize}
                 onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
@@ -295,12 +317,6 @@ export default function Dashboard() {
                 <option value={50}>50 rows</option>
                 <option value={100}>100 rows</option>
               </select>
-              <button
-                onClick={() => { setSearchTerm(''); setCurrentPage(1); }}
-                className="bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-4 py-2 rounded-md hover:bg-gray-300 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
-              >
-                Clear
-              </button>
             </div>
             <div className="mt-2 flex items-center gap-4">
               <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 cursor-pointer">
